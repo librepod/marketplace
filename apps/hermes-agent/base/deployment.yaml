@@ -4,8 +4,11 @@
 #
 # - runtimeClassName kata: hardware-isolated micro-VM (RuntimeClass "kata" is
 #   created by the kata-containers app). Root inside the VM is not host root.
-# - runAsUser 0: the installer and `hermes update` manage distro packages
-#   (libatomic etc.) as root; all writes that matter go to /opt/data anyway.
+# - runAsUser 0 + privileged: hermes has full root on its own machine. The
+#   installer and `hermes update` manage distro packages (libatomic etc.) as
+#   root, and privileged adds what the default capability set withholds
+#   (SYS_ADMIN, NET_ADMIN, SYS_PTRACE, ...) — the VM is the boundary, and all
+#   writes that matter go to /opt/data anyway.
 # - Recreate: single writer on the SQLite stores under /opt/data (NFS-backed
 #   PVC has no attach semantics to serialize a RollingUpdate surge pod).
 # - Image = vetted dependency toolkit only (see the overlay pin); the executed
@@ -32,6 +35,10 @@ spec:
         - name: hermes-agent
           image: nousresearch/hermes-agent
           imagePullPolicy: IfNotPresent
+          # Full root inside the VM, not just uid 0 with the default container
+          # capabilities (see the runAsUser note above).
+          securityContext:
+            privileged: true
           command: ["/bin/sh", "/launcher/entrypoint.sh"]
           ports:
             - name: http
