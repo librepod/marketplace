@@ -48,7 +48,7 @@ spec:
         required: false
       - name: DASHBOARD_ENABLED
         label: "Enable web dashboard"
-        description: "Serve the hermes web management UI (config, sessions, cron, self-update) at hermes-agent.<your-domain>, secured by cluster SSO (Casdoor). Set false for a chat-only sentinel."
+        description: "Serve the hermes web management UI (config, sessions, cron, self-update) at hermes.<your-domain>, secured by cluster SSO. Set false for a chat-only sentinel."
         type: boolean
         default: "true"
         required: false
