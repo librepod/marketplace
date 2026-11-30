@@ -11,6 +11,7 @@ pkgs.mkShell {
     pkgs.kubernetes-helm
     pkgs.kubectl
     pkgs.curl
+    pkgs.iptables
     pkgs.jq
     pkgs.yq-go
   ];

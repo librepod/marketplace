@@ -36,6 +36,9 @@ spec:
         label: "Endpoint host"
         description: "The address your devices dial to reach this VPN, applied on first start. Leave empty to use this device's IP address."
 
+  components:
+    - name: sing-box-router
+
   dependencies:
     required:
       - kind: IngressController

@@ -7,29 +7,44 @@ spec:
   template:
     spec:
       initContainers:
-        # Native sidecar. No startup probe: the config is opaque, so there is
-        # nothing generic to wait for.
+        # Native sidecar, sharing the app's network namespace. It gets neither
+        # NET_ADMIN nor /dev/net/tun: a tun inbound in a pasted config would
+        # capture the app's own cluster traffic and DNS (NO_PROXY only governs
+        # HTTP clients), e.g. cutting the app off from its database. Such a
+        # config fails here at startup instead.
         - name: sing-box
           image: ghcr.io/sagernet/sing-box
           imagePullPolicy: IfNotPresent
           restartPolicy: Always
           args: ["run", "-c", "/etc/sing-box/config.json"]
+          # Root only for the default capability set: auto_detect_interface
+          # binds to eth0, which needs NET_RAW.
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
-            capabilities:
-              add: ["NET_ADMIN"]
+          # Holds the app until the proxy inbound accepts connections, so a
+          # config lacking the required 127.0.0.1:11080 listener fails the
+          # install visibly instead of leaving the app a dead HTTP_PROXY.
+          # exec, not tcpSocket: the listener is loopback-only and the kubelet
+          # probes from the host network namespace. What the command prints
+          # becomes the probe's failure reason.
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - >-
+                  nc -z 127.0.0.1 11080 ||
+                  { echo "sing-box is not listening on 127.0.0.1:11080: its config
+                  needs one proxy inbound (mixed/http/socks) there, without tun or
+                  authentication."; exit 1; }
+            periodSeconds: 5
+            failureThreshold: 60
           volumeMounts:
-            - name: tun
-              mountPath: /dev/net/tun
             - name: sing-box-config
               mountPath: /etc/sing-box
               readOnly: true
       volumes:
-        - name: tun
-          hostPath:
-            path: /dev/net/tun
-            type: CharDevice
         - name: sing-box-config
           secret:
             secretName: sing-box-settings

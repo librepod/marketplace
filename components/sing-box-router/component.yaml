@@ -1,0 +1,41 @@
+apiVersion: marketplace/v1
+kind: ComponentDefinition
+metadata:
+  name: sing-box-router
+spec:
+  displayName: "VPN client routing (sing-box)"
+  description: "Routes the TCP and UDP traffic your VPN clients send through the tunnel via sing-box, so they keep a single WireGuard connection while you decide per connection where it exits — by site, country, DNS or SNI; for example some services through an upstream VPN exit, everything else direct. Decisions happen on the device, so clients need no change. Only traffic arriving from VPN clients is routed (IPv4 only; ping is not), and the app's own traffic is left alone."
+  # renovate: datasource=docker depName=ghcr.io/sagernet/sing-box
+  version: "v1.14.4"
+  group: network
+  kind: patch
+  settings:
+    - name: CONFIG
+      label: "sing-box config (JSON)"
+      description: "Full sing-box configuration, pre-filled with a pass-through config that sends everything direct. Keep its tproxy inbound on 0.0.0.0:12345 and the two leading route rules (sniff, hijack-dns), then add your own outbounds and route rules below them. A config sing-box rejects, or one without that inbound, keeps the app from starting until you fix it."
+      type: text
+      required: true
+      sensitive: true
+      # The contract in a form the user edits rather than recalls: the tproxy
+      # inbound router-init hands traffic to, and the rules that let sing-box
+      # answer the clients' DNS (they arrive sniffed, like any other flow).
+      # The resolver is spelled out as the cluster's own (the one the app hands
+      # its clients) on purpose: sing-box's "local" server sends every .local
+      # name to multicast DNS, and cluster service names end in cluster.local.
+      default: |-
+        {
+          "log": { "level": "warn" },
+          "dns": { "servers": [{ "tag": "cluster", "type": "udp", "server": "10.43.0.10" }] },
+          "inbounds": [
+            { "type": "tproxy", "tag": "tproxy-in", "listen": "0.0.0.0", "listen_port": 12345 }
+          ],
+          "outbounds": [{ "type": "direct", "tag": "direct-out" }],
+          "route": {
+            "rules": [
+              { "action": "sniff" },
+              { "protocol": "dns", "action": "hijack-dns" }
+            ],
+            "default_domain_resolver": "cluster",
+            "final": "direct-out"
+          }
+        }
