@@ -15,4 +15,4 @@ spec:
       description: "Full sing-box configuration. Remove any tun inbound (not supported here) and keep one proxy inbound (mixed, http or socks) on 127.0.0.1:11080, without authentication."
       type: text
       required: true
-      sensitive: true
+      sensitive: false     # UI masking only: a config is read and edited, not typed blind

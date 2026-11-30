@@ -15,7 +15,7 @@ spec:
       description: "Full sing-box configuration, pre-filled with a pass-through config that sends everything direct. Keep its tproxy inbound on 0.0.0.0:12345 and the two leading route rules (sniff, hijack-dns), then add your own outbounds and route rules below them. A config sing-box rejects, or one without that inbound, keeps the app from starting until you fix it."
       type: text
       required: true
-      sensitive: true
+      sensitive: false     # UI masking only: a config is read and edited, not typed blind
       # The contract in a form the user edits rather than recalls: the tproxy
       # inbound router-init hands traffic to, and the rules that let sing-box
       # answer the clients' DNS (they arrive sniffed, like any other flow).
