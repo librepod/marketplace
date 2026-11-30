@@ -19,10 +19,12 @@ spec:
     path: ./overlays/librepod
 
   # Closed settings (no allowCustom): litellm's config is file/salt-driven and
-  # env override semantics are unclear — only the machine secrets flow here.
-  # All are generate-only (never shown in the install dialog); on reinstall the
-  # stored values are reused, so DB credentials keep working against the
-  # NFS-surviving postgres data.
+  # env override semantics are unclear — only what is declared here flows in.
+  # The three credentials are generate-only (hidden from the install dialog); on
+  # reinstall the stored values are reused, so DB credentials keep working
+  # against the NFS-surviving postgres data. SAFEGUARDS_CLASSIFIER_MODEL is the
+  # one asked question: an empty answer leaves the key out, which keeps the
+  # feature off (see base/config.yaml).
   settings:
     items:
       - name: LITELLM_MASTER_KEY
@@ -43,6 +45,10 @@ spec:
         sensitive: true
         generate:
           length: 40
+      - name: SAFEGUARDS_CLASSIFIER_MODEL
+        label: "Auto-mode classifier model"
+        description: "LiteLLM model that reviews Claude Code auto-mode tool calls before they run. Use a model name from your LiteLLM models — a fast one your API keys can use. Leave empty to disable."
+        required: false
 
   components:
     - name: sing-box

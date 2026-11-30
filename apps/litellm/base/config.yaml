@@ -1,6 +1,12 @@
 general_settings:
   store_model_in_db: true
   store_prompts_in_spend_logs: true
+  # Per-install: model_name (one of the models added in the LiteLLM UI) that
+  # judges Claude Code auto-mode tool calls. Unset or empty = off. Delivered by
+  # the SAFEGUARDS_CLASSIFIER_MODEL setting (metadata.yaml) through Litellm's
+  # os.environ/ reference, resolved when this file is loaded — there is no
+  # dedicated env var for this setting.
+  safeguards_classifier_model: os.environ/SAFEGUARDS_CLASSIFIER_MODEL
 model_list: []
   #
   # Cmd+Shift+P - Manage Language Models -> Copilot to list models and their codenames
