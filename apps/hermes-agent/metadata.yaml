@@ -3,8 +3,10 @@ kind: AppDefinition
 metadata:
   name: hermes-agent
 spec:
-  displayName: "Hermes Cluster Sentinel"
-  description: "Self-improving AI keeper for your cluster (hermes-agent): runs in a Kata-isolated VM, observes the cluster read-only, and talks to you on Telegram or via its web dashboard. Updates itself with `hermes update`; its memories, skills and sessions live on persistent storage and survive restarts and reinstalls."
+  # Catalog copy is upstream's own wording (NousResearch/hermes-agent README)
+  # on purpose — keep it generic: no LibrePod- or cluster-specific claims here.
+  displayName: "Hermes Agent"
+  description: "The self-improving AI agent built by Nous Research — the only agent with a built-in learning loop: it creates skills from experience, improves them during use, nudges itself to persist knowledge, searches its own past conversations, and builds a deepening model of who you are across sessions. Talk to it from Telegram while it works on a cloud VM."
   icon: "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/assets/banner.png"
   category: "AI"
   website: "https://github.com/NousResearch/hermes-agent"
@@ -34,12 +36,12 @@ spec:
     items:
       - name: TELEGRAM_BOT_TOKEN
         label: "Telegram bot token"
-        description: "Token from @BotFather — this is how you talk to your sentinel"
+        description: "Token from @BotFather — this is how you talk to hermes"
         sensitive: true
         required: true
       - name: TELEGRAM_ALLOWED_USERS
         label: "Allowed Telegram user IDs"
-        description: "Comma-separated numeric Telegram user IDs allowed to command the sentinel (find yours via @userinfobot)"
+        description: "Comma-separated numeric Telegram user IDs allowed to command hermes (find yours via @userinfobot)"
         required: true
       - name: OPENROUTER_API_KEY
         label: "OpenRouter API key"
@@ -48,7 +50,7 @@ spec:
         required: false
       - name: DASHBOARD_ENABLED
         label: "Enable web dashboard"
-        description: "Serve the hermes web management UI (config, sessions, cron, self-update) at hermes.<your-domain>, secured by cluster SSO. Set false for a chat-only sentinel."
+        description: "Serve the hermes web management UI (config, sessions, cron, self-update) at hermes.<your-domain>, secured by cluster SSO. Set false for a chat-only agent."
         type: boolean
         default: "true"
         required: false
