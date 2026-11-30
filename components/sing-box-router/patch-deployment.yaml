@@ -1,0 +1,110 @@
+# ponytail: wg-easy-only as written — wg0, the app's own image (tag pinned by
+# its overlay) and the src_valid_mark rule. from: app values when a second
+# WireGuard server app needs it.
+# Name is a placeholder: the kustomization selects the annotated Deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: placeholder
+spec:
+  template:
+    spec:
+      initContainers:
+        # Native sidecar, sharing the app's network namespace. It receives the
+        # traffic VPN clients send into the tunnel (TCP and UDP, handed to it by
+        # router-init) and sends it out as its config decides. NET_ADMIN is for
+        # the transparent (tproxy) listener. Unlike the sing-box egress
+        # component it injects no HTTP_PROXY: the app's own traffic is not
+        # routed at all.
+        - name: sing-box-router
+          image: ghcr.io/sagernet/sing-box
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          args: ["run", "-c", "/etc/sing-box/config.json"]
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN"]
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          # Holds the app until the tproxy inbound accepts traffic, so a config
+          # without that inbound fails the install visibly instead of leaving
+          # the clients unrouted. Read from /proc/net/udp, the pod's own table,
+          # because the kubelet probes from the host: 0x3039 is 12345, and the
+          # literal 0.0.0.0 address rules out an ephemeral port. What the
+          # command prints becomes the probe's failure reason.
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - >-
+                  grep -q ' 00000000:3039 ' /proc/net/udp ||
+                  { echo "sing-box is not listening on 0.0.0.0:12345: the router
+                  config needs one tproxy inbound there."; exit 1; }
+            periodSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - name: sing-box-router-config
+              mountPath: /etc/sing-box
+              readOnly: true
+        # Hands the clients' traffic to that listener: TPROXY on the WireGuard
+        # interface, plus the fwmark policy routing TPROXY needs. A plain init
+        # container, not a sidecar: the rules match the interface by name
+        # before it exists, so nothing waits for the app, and a node that
+        # cannot apply them fails the pod visibly, before the app starts.
+        # Idempotent: a container that fails partway is retried by the kubelet
+        # in this same network namespace, where its first attempt's rules remain.
+        - name: router-init
+          # The app's own image: no new dependency, and the app's images:
+          # transformer pins the tag. It ships both iptables flavours and a
+          # busybox ip that handles fwmark rules and local-table routes.
+          image: ghcr.io/wg-easy/wg-easy
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              # Same choice as the app's iptables wrapper: legacy where the
+              # kernel has it, else nft.
+              IPT=iptables-legacy
+              $IPT -w -L -n >/dev/null 2>&1 || IPT=iptables-nft
+              # The app switches on src_valid_mark, so the kernel also checks
+              # each client packet's source address against that packet's
+              # mark. Those reverse lookups are keyed on lo, while the packets
+              # arrive on wg0: keep the former in the main table. Sent to
+              # table 100 instead, they find a local route and every client is
+              # rejected as a martian source, dropping all proxied traffic.
+              # Matched on "iif lo": "lookup main" is also the kernel's own rule.
+              ip rule show | grep -q 'iif lo' || ip rule add pref 32764 iif lo fwmark 0x1/0x1 table main
+              # TPROXY marks what it redirects; this makes the marked packets
+              # local, so they are delivered to sing-box's transparent listener.
+              ip rule show | grep -q 'lookup 100' || ip rule add pref 32765 fwmark 0x1/0x1 table 100
+              ip route show table 100 2>/dev/null | grep -q local || ip route add local 0.0.0.0/0 dev lo table 100
+              for proto in tcp udp; do
+                $IPT -t mangle -C PREROUTING -i wg0 -p $proto -j TPROXY --on-port 12345 --tproxy-mark 0x1/0x1 2>/dev/null || \
+                  $IPT -t mangle -A PREROUTING -i wg0 -p $proto -j TPROXY --on-port 12345 --tproxy-mark 0x1/0x1
+              done
+              echo "router-init: VPN client traffic (TCP, UDP) arriving on wg0 is routed through sing-box"
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN"]
+          resources:
+            requests:
+              memory: "16Mi"
+              cpu: "10m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+      volumes:
+        - name: sing-box-router-config
+          secret:
+            secretName: sing-box-router-settings
+            items:
+              - key: CONFIG
+                path: config.json

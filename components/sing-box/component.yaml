@@ -4,7 +4,7 @@ metadata:
   name: sing-box
 spec:
   displayName: "VPN egress (sing-box)"
-  description: "Runs a sing-box sidecar with the full config you paste. Your config must include a proxy inbound (mixed/http/socks) on 127.0.0.1:11080 — the app automatically gets HTTP_PROXY/HTTPS_PROXY pointed at it, with cluster-local traffic kept direct. Everything past that inbound (outbounds, selectors, route rules) is entirely yours."
+  description: "Runs a sing-box sidecar with the config you paste. Your config must include a proxy inbound (mixed/http/socks) on 127.0.0.1:11080 with no authentication — the app automatically gets HTTP_PROXY/HTTPS_PROXY pointed at it, with cluster-local traffic kept direct. It must not contain a tun inbound: the sidecar is unprivileged, so a tun config fails to start. Everything past the inbound (outbounds, selectors, route rules) is entirely yours."
   # renovate: datasource=docker depName=ghcr.io/sagernet/sing-box
   version: "v1.14.4"
   group: network
@@ -12,7 +12,7 @@ spec:
   settings:
     - name: CONFIG
       label: "sing-box config (JSON)"
-      description: "Full sing-box configuration"
+      description: "Full sing-box configuration. Remove any tun inbound (not supported here) and keep one proxy inbound (mixed, http or socks) on 127.0.0.1:11080, without authentication."
       type: text
       required: true
-      sensitive: true
+      sensitive: false     # UI masking only: a config is read and edited, not typed blind
