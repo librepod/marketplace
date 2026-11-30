@@ -1,3 +1,6 @@
+# ponytail: wg-easy-only as written — wg0, the app's own image (tag pinned by
+# its overlay) and the src_valid_mark rule. from: app values when a second
+# WireGuard server app needs it.
 # Name is a placeholder: the kustomization selects the annotated Deployment.
 apiVersion: apps/v1
 kind: Deployment
