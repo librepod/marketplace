@@ -26,8 +26,6 @@ def merge(base, over):
 
 def parse_fragment(text):
     """The fragment as a mapping ({} when empty). Raises ValueError when it is not one."""
-    if not text or not text.strip():
-        return {}
     try:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as error:

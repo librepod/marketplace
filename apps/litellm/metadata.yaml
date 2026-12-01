@@ -22,9 +22,7 @@ spec:
   # env override semantics are unclear. The three credentials are generate-only
   # (never shown in the install dialog); on reinstall the stored values are
   # reused, so DB credentials keep working against the NFS-surviving postgres
-  # data. CONFIG_YAML is the one asked question: YAML merged over the app's
-  # default config at every pod start (base/deployment.yaml). An empty answer
-  # leaves the key out, which means the defaults.
+  # data. CONFIG_YAML is the one asked question, merged over the default config at pod start (base/deployment.yaml).
   settings:
     items:
       - name: LITELLM_MASTER_KEY

@@ -16,8 +16,6 @@ configMapGenerator:
 - name: litellm-config
   files:
   - config.yaml
-  # Rendered into the config LiteLLM reads at every pod start (the
-  # render-config init container in deployment.yaml); runs in the litellm image.
   - merge-config.py
 
 resources:

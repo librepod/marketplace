@@ -12,13 +12,9 @@ spec:
     type: Recreate
   template:
     spec:
-      # Renders the config the app reads at every pod start: the app's default
-      # config.yaml with the user's CONFIG_YAML install setting (metadata.yaml)
-      # merged over it, by merge-config.py from the same ConfigMap. A setting
-      # saved later therefore applies on the restart the settings reloader does.
-      # Same image as the app: it already has Python and PyYAML, and the overlay
-      # pins its tag. An invalid fragment exits 1 — starting without the user's
-      # settings would be a silent miss.
+      # Renders the config the app reads at every pod start from the default
+      # config.yaml + the user's CONFIG_YAML install setting (merge-config.py),
+      # so a setting saved later applies on the reloader's restart. App's image.
       initContainers:
         - name: render-config
           image: litellm/litellm
