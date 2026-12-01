@@ -1,3 +1,7 @@
+# The file LiteLLM reads is rendered from this one at every pod start: the
+# render-config init container merges the user's CONFIG_YAML install setting
+# (metadata.yaml) over it, using merge-config.py. This file holds defaults
+# only; nothing here is per-install.
 general_settings:
   store_model_in_db: true
   store_prompts_in_spend_logs: true

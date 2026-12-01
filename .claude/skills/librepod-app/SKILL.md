@@ -547,7 +547,7 @@ spec:
       - name: SETTING_NAME           # The env var / secret key the app consumes
         label: "Human-readable label"
         description: "What this setting controls"
-        type: string                 # string | boolean | number (optional; string if omitted)
+        type: string                 # string | boolean | number | text (optional; string if omitted)
         default: "value"             # Optional pre-filled answer
         required: false
         sensitive: false             # UI masking only — storage is identical either way
@@ -719,7 +719,7 @@ settings:
     - name: VAR_NAME        # The env var / secret key the app consumes
       label: "..."          # Dialog title
       description: "..."    # Dialog help text
-      type: string          # string | boolean | number (default string); options: → dropdown
+      type: string          # string | boolean | number | text (default string); text = multi-line; options: → dropdown
       default: "..."        # Pre-filled answer
       required: false
       sensitive: false      # UI masking only — storage is identical
@@ -811,6 +811,8 @@ valuesFrom:
 Inline `values` merge **after** `valuesFrom`, so a key present in both makes the inline value win and the question inert — delete the path from `values` when you add it here. Booleans are safe through `valuesFrom` (helm-controller YAML-parses each value). To also put every settings key in the container environment (so `allowCustom` variables reach a Helm app the way they reach a Kustomize app), add the Secret via the chart's `extraEnvFrom` (or equivalent) in the same patch.
 
 **Config-file-driven apps (frp-style):** reference the env var with the consumer's runtime templating — `{{ .Envs.VAR }}` in the config file — and load the Secret via `envFrom`. The committed config stays value-free; the process expands it at startup.
+
+**YAML config overrides (litellm-style):** when the app is configured by a YAML file it reads at startup and has no templating of its own (or resolves `os.environ/` references in ways you cannot vouch for), ask for the whole override in **one optional `type: text` item** and merge it at pod start: ship a small merge script next to the default config in the same generated ConfigMap; in an init container that uses the app's own image (no extra image to pin or trust), deliver the setting through `env:` `secretKeyRef` with `optional: true` — an install that left the question empty has no such key; deep-merge it over the default (mappings merge recursively; scalars, lists and `null` replace) into an `emptyDir`; point the app at the rendered file, mounted `readOnly: true`. State the merge rules in the item's description, warn against overriding values LibrePod manages, and **refuse to start on an invalid fragment** — booting without the user's settings is a silent miss, while a failed init shows as Installing, then Error, with Settings still available to fix it. A value saved later applies on the restart the settings reloader already does. The script runs inside a ConfigMap: keep `${…}` out of it (Flux substitutes ConfigMap data). Worked example: `apps/litellm` (`base/merge-config.py`, the `render-config` init container in `base/deployment.yaml`).
 
 **Shell scripts and probes:** reference credentials braceless — `$VAR`, never `${VAR}`. Flux `postBuild.substitute` rewrites `${VAR}` in all manifest content including ConfigMap data and blanks unknown variables; `$VAR` is invisible to it and the shell resolves it from `envFrom` at runtime. A ConfigMap'ed script that legitimately needs braced/parameter shell expansion must carry the `kustomize.toolkit.fluxcd.io/substitute: disabled` annotation.
 
