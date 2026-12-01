@@ -16,7 +16,8 @@ spec:
     match: Host(`honcho.${BASE_DOMAIN:=libre.pod}`)
     priority: 1
     # No oauth2-proxy forward-auth: its browser login redirect breaks token
-    # clients. Honcho verifies its own JWTs (AUTH_USE_AUTH=true).
+    # clients. Honcho verifies its own tokens only while the AUTH_USE_AUTH
+    # install question is on; off, this route is open to whoever reaches it.
     services:
     - name: honcho
       port: 80
