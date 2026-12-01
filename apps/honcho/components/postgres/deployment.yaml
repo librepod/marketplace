@@ -22,6 +22,9 @@ spec:
         - name: postgres
           image: pgvector/pgvector
           imagePullPolicy: IfNotPresent
+          # Upstream's compose sets 200. The image default of 100 is exceeded
+          # once API_WORKERS is raised: each process brings its own pool.
+          args: ["postgres", "-c", "max_connections=200"]
           ports:
             - name: postgres
               containerPort: 5432

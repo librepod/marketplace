@@ -51,6 +51,7 @@
       matchDatasources: ["docker"],
       matchPackageNames: [
         "postgres",
+        "pgvector/pgvector",
         "redis",
         "mariadb",
         "mysql",

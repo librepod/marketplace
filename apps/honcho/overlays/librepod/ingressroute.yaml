@@ -20,3 +20,18 @@ spec:
     services:
     - name: honcho
       port: 80
+  # Upstream serves these with no auth dependency: the FastAPI docs pages and
+  # schema, and the metrics endpoints. Only they get the browser login, since
+  # it would break the token clients on the catch-all above. Re-check this
+  # list on every bump: a new route without an auth dependency is public.
+  - kind: Rule
+    match: Host(`honcho.${BASE_DOMAIN:=libre.pod}`) && (PathPrefix(`/docs`) || PathPrefix(`/redoc`) || PathPrefix(`/openapi.json`) || PathPrefix(`/metrics`) || PathPrefix(`/deriver/metrics`))
+    priority: 10
+    middlewares:
+    - name: oauth2-errors
+      namespace: oauth2-proxy
+    - name: oauth2-forwardauth
+      namespace: oauth2-proxy
+    services:
+    - name: honcho
+      port: 80

@@ -51,6 +51,17 @@ spec:
                 name: honcho
             - secretRef:
                 name: honcho-settings
+          # The entrypoint runs migrations before the server listens. Without
+          # this, the liveness probe kills a migration that outlasts its 150s
+          # budget, and every restart runs it from the beginning again. The
+          # startup probe holds liveness and readiness off until /health first
+          # answers: 60 x 10s = 10 minutes.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health

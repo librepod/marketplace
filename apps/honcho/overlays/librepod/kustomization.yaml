@@ -11,7 +11,9 @@ images:
 # Upstream publishes v-prefixed tags; keep in lockstep with spec.version.
 - name: ghcr.io/plastic-labs/honcho
   newTag: v3.7.0
-# Matches upstream's compose pin (major tag, no Renovate annotation on purpose).
+# Upstream's compose pin. Untracked by Renovate only because "pg15" is not a
+# parseable version, and also on the vendored-image disable list in
+# renovate.json5: a Postgres major bump cannot read the existing data directory.
 - name: pgvector/pgvector
   newTag: pg15
 
