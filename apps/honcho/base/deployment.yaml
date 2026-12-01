@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: honcho
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: api
+    spec:
+      containers:
+        - name: honcho
+          image: ghcr.io/plastic-labs/honcho
+          imagePullPolicy: IfNotPresent
+          # The image CMD starts FastAPI without migrations. This is upstream's
+          # own compose entrypoint: run Alembic, then exec FastAPI.
+          command: ["sh", "docker/entrypoint.sh"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            # Secrets never ride the ConfigMap. Expansion only sees env entries
+            # defined earlier in this same list, so DB_PASSWORD comes first.
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: honcho-settings
+                  key: DB_PASSWORD
+            - name: DB_CONNECTION_URI
+              value: postgresql+psycopg://postgres:$(DB_PASSWORD)@postgres:5432/postgres
+            # Honcho has no global provider switch: every feature defaults to
+            # the openai transport and follows LLM_OPENAI_BASE_URL, except
+            # embeddings, which read only their own override. One install
+            # question drives both. A blank answer would reach the SDK as "",
+            # so the question is required and pre-filled rather than optional.
+            - name: LLM_OPENAI_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: honcho-settings
+                  key: LLM_OPENAI_BASE_URL
+            - name: EMBEDDING_MODEL_CONFIG__OVERRIDES__BASE_URL
+              value: $(LLM_OPENAI_BASE_URL)
+          envFrom:
+            - configMapRef:
+                name: honcho
+            - secretRef:
+                name: honcho-settings
+          # The entrypoint runs migrations before the server listens. Without
+          # this, the liveness probe kills a migration that outlasts its 150s
+          # budget, and every restart runs it from the beginning again. The
+          # startup probe holds liveness and readiness off until /health first
+          # answers: 60 x 10s = 10 minutes.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 5

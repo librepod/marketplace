@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: honcho
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    # The namespace also runs the deriver (same app name label); only the API
+    # pods may answer.
+    app.kubernetes.io/component: api
