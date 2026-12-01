@@ -1,0 +1,22 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: honcho
+  annotations:
+    # API only, no web UI: MCP clients and SDKs call it with bearer tokens.
+    # The tile opens Manage instead of launching a host that serves nothing
+    # in a browser.
+    librepod.org/launch: "false"
+spec:
+  entryPoints:
+  - web
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`honcho.${BASE_DOMAIN:=libre.pod}`)
+    priority: 1
+    # No oauth2-proxy forward-auth: its browser login redirect breaks token
+    # clients. Honcho verifies its own JWTs (AUTH_USE_AUTH=true).
+    services:
+    - name: honcho
+      port: 80

@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: honcho
+
+resources:
+- ../../base
+- ingressroute.yaml
+
+images:
+# Upstream publishes v-prefixed tags; keep in lockstep with spec.version.
+- name: ghcr.io/plastic-labs/honcho
+  newTag: v3.7.0
+# Matches upstream's compose pin (major tag, no Renovate annotation on purpose).
+- name: pgvector/pgvector
+  newTag: pg15
+
+patches:
+- path: ./patch-storage-class.yaml
+  target:
+    kind: PersistentVolumeClaim

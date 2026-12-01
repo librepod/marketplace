@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deriver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: deriver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: deriver
+    spec:
+      containers:
+        - name: deriver
+          image: ghcr.io/plastic-labs/honcho
+          imagePullPolicy: IfNotPresent
+          # Same image as the API; the background reasoning worker entrypoint
+          # from upstream's compose file. It runs no migrations of its own, so
+          # until the API has migrated it exits and Kubernetes restarts it.
+          command: ["/app/.venv/bin/python", "-m", "src.deriver"]
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: honcho-settings
+                  key: DB_PASSWORD
+            - name: DB_CONNECTION_URI
+              value: postgresql+psycopg://postgres:$(DB_PASSWORD)@postgres:5432/postgres
+            # Same endpoint wiring as the API Deployment: embeddings read only
+            # their own override, so it mirrors LLM_OPENAI_BASE_URL.
+            - name: LLM_OPENAI_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: honcho-settings
+                  key: LLM_OPENAI_BASE_URL
+            - name: EMBEDDING_MODEL_CONFIG__OVERRIDES__BASE_URL
+              value: $(LLM_OPENAI_BASE_URL)
+          envFrom:
+            - configMapRef:
+                name: honcho
+            - secretRef:
+                name: honcho-settings
