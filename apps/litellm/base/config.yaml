@@ -1,3 +1,4 @@
+# Defaults only — merge-config.py renders the file LiteLLM reads from this.
 general_settings:
   store_model_in_db: true
   store_prompts_in_spend_logs: true

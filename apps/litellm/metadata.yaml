@@ -19,10 +19,10 @@ spec:
     path: ./overlays/librepod
 
   # Closed settings (no allowCustom): litellm's config is file/salt-driven and
-  # env override semantics are unclear — only the machine secrets flow here.
-  # All are generate-only (never shown in the install dialog); on reinstall the
-  # stored values are reused, so DB credentials keep working against the
-  # NFS-surviving postgres data.
+  # env override semantics are unclear. The three credentials are generate-only
+  # (never shown in the install dialog); on reinstall the stored values are
+  # reused, so DB credentials keep working against the NFS-surviving postgres
+  # data. CONFIG_YAML is the one asked question, merged over the default config at pod start (base/deployment.yaml).
   settings:
     items:
       - name: LITELLM_MASTER_KEY
@@ -43,6 +43,11 @@ spec:
         sensitive: true
         generate:
           length: 40
+      - name: CONFIG_YAML
+        label: "Config overrides (YAML)"
+        description: "Advanced. Merged over LiteLLM's built-in config each time the app starts (mappings merge, everything else replaces). Example: general_settings: {safeguards_classifier_model: my-fast-model}. May break the app: master_key, salt_key and database_url are managed by LibrePod, and anything set here is locked in LiteLLM's own UI. Add models and API keys there instead. Leave empty for the defaults."
+        type: text
+        required: false
 
   components:
     - name: sing-box

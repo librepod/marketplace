@@ -12,13 +12,43 @@ spec:
     type: Recreate
   template:
     spec:
+      # Renders the config the app reads at every pod start from the default
+      # config.yaml + the user's CONFIG_YAML install setting (merge-config.py),
+      # so a setting saved later applies on the reloader's restart. App's image.
+      initContainers:
+        - name: render-config
+          image: litellm/litellm
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - /etc/litellm/default/merge-config.py
+            - /etc/litellm/default/config.yaml
+            - /etc/litellm/rendered/config.yaml
+          env:
+            # Unset (not empty) when the install left the question empty or
+            # predates it; the script treats both as "defaults only".
+            - name: CONFIG_YAML
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-settings
+                  key: CONFIG_YAML
+                  optional: true
+          resources:
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/litellm/default
+              readOnly: true
+            - name: rendered-config
+              mountPath: /etc/litellm/rendered
       containers:
         - name: litellm
           image: litellm/litellm
           imagePullPolicy: IfNotPresent
           args:
             - "--config"
-            - "/app/config.yaml"
+            - /etc/litellm/rendered/config.yaml
           envFrom:
             - configMapRef:
                 name: litellm-env
@@ -62,15 +92,19 @@ spec:
             failureThreshold: 30
             periodSeconds: 10
           volumeMounts:
-            - name: config
-              mountPath: /app/config.yaml
-              subPath: config.yaml
+            - name: rendered-config
+              mountPath: /etc/litellm/rendered
+              readOnly: true
             - name: data
               mountPath: /root/.config
       volumes:
+        # Default config + merge-config.py; mounted by the render-config init
+        # container only.
         - name: config
           configMap:
             name: litellm-config
+        - name: rendered-config
+          emptyDir: {}
         - name: data
           persistentVolumeClaim:
             claimName: litellm-data
