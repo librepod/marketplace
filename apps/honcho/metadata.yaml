@@ -10,7 +10,7 @@ spec:
   website: "https://honcho.dev"
 
   # renovate: datasource=docker depName=ghcr.io/plastic-labs/honcho
-  version: "v3.7.0"
+  version: "v3.8.0"
 
   source:
     type: oci-kustomize
