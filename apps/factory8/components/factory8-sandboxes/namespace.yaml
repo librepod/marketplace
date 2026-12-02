@@ -1,9 +1,10 @@
 # Runs' sandboxes: one Kata pod and one step PVC per SDLC step, created by the
 # worker at run time — not part of the install. The install-time resources put
 # here (the worker's RBAC, the Secrets, the sessions PVC, the workloads that
-# read it, …) come from the components under components/ that target this
-# namespace; the `components:` list in base/kustomization.yaml is the
-# authoritative list.
+# read it, …) arrive through two channels: the components under components/
+# that target this namespace (`components:` in base/kustomization.yaml), and
+# the librepod overlay (overlays/librepod/, where any IngressRoute into this
+# namespace is declared). See both.
 apiVersion: v1
 kind: Namespace
 metadata:
