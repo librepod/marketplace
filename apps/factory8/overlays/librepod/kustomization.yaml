@@ -24,7 +24,7 @@ patches:
   target:
     kind: HelmRelease
     name: temporal
+# Two documents, so no `target:` (kustomize refuses one on a multi-document
+# patch): each document finds its PVC by name and namespace, which it must
+# carry since every resource in this two-namespace app does.
 - path: ./patch-storage-class.yaml
-  target:
-    kind: PersistentVolumeClaim
-    name: postgres

@@ -2,5 +2,14 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: postgres
+  namespace: factory8
+spec:
+  storageClassName: nfs-client
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: factory8-sessions
+  namespace: factory8-sandboxes
 spec:
   storageClassName: nfs-client

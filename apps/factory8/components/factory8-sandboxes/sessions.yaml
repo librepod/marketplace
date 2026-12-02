@@ -1,0 +1,31 @@
+# Steps' workspaces. The worker asks for this class by name for every step PVC
+# (worker/src/activities.ts), so without it each step's PVC stays Pending and
+# its pod never starts. Same provisioner as nfs-client, but reclaimPolicy
+# Delete with onDelete: delete — the worker deletes a step's PVC once the step
+# is over, and that frees its folder, where nfs-client's Retain would keep it.
+# Safe because the step's logs are on factory8-sessions, below.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: factory8-workspace
+provisioner: k8s-sigs.io/nfs-subdir-external-provisioner
+reclaimPolicy: Delete
+# No pathPattern (nfs-client has one): the provisioner's v4.0.2 deletes only a
+# folder at the export's root, so a nested one would stay behind.
+parameters:
+  onDelete: delete
+---
+# Every step's session logs: a folder <runId>-<stage> per step, and each step's
+# sandbox mounts only its own (subPath). The overlay picks the class
+# (patch-storage-class.yaml): nfs-client, whose Retain keeps the folder if this
+# PVC is deleted by mistake.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: factory8-sessions
+  namespace: factory8-sandboxes
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
