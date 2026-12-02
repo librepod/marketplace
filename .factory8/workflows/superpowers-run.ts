@@ -5,7 +5,6 @@ export type Band = 'design' | 'implement' | 'fix' | 'review';
 export interface Io {
   step(stage: string, prompt: string, band: Band): Promise<string>;
   ask(question: string): Promise<string>;
-  pr(url: string): void; // called once, right after design, so the run's state shows the PR
 }
 export type Outcome = { outcome: 'ready' | 'stopped'; url: string };
 
@@ -82,7 +81,6 @@ ${rules}`,
 
 export async function superpowersRun(io: Io, runId: string, issue: number): Promise<Outcome> {
   const url = prUrl(await io.step('design', prompts.design(runId, issue), 'design'));
-  io.pr(url);
   await io.step('plan', prompts.plan(runId, issue), 'design');
   await io.step('build', prompts.build(runId, issue), 'implement');
   for (let review = 1, fixes = 0; ; review++) {

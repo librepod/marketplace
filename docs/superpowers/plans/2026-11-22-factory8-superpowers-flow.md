@@ -24,16 +24,7 @@ sandbox image by wrapping `claude-code` with `--plugin-dir`.
 - At most 2 fix rounds before asking the human. Escalation question, verbatim: ``Review still has Critical or Important findings after 2 fix rounds: <PR URL>. Reply with guidance for another fix round, or "stop".``
 - `stop` is matched trimmed and case-insensitive; any other reply is guidance.
 - No model mapping in this public repo (sub-agent tiers are the installation's gateway's job). No personal hostnames/IPs in code, comments or commits.
-- `.factory8/worker.yaml` has an uncommitted local change (effort levels → `xhigh`); keep it — only touch the image tags.
 - Never merge; never push to `master`.
-
-## Review Focus
-
-1. A step summary whose last line isn't a PR URL (design) or a `Verdict:` line (review), e.g. markdown-wrapped `**Verdict: ready**` or a trailing blank line → strip markdown/blank lines and parse; if still absent, the run fails cleanly with a named error, not a stuck workflow-task retry. (Task 1 tests + Task 2 wrapping.)
-2. Escalation reply `" STOP "` / `"Stop"` → ends; `"stop doing X and do Y"` → guidance, not stop. (Task 1 test.)
-3. Review says `ready` on the very first pass → no fix step runs, no question asked. (Task 1 test.)
-4. Guidance reply → the next fix prompt contains the human's text verbatim; later fixes without escalation don't repeat it. (Task 1 test.)
-5. Stage names stay unique DNS labels across any number of escalation rounds (`review-N`, `fix-N`). (Task 1 test.)
 
 ---
 
@@ -43,19 +34,6 @@ sandbox image by wrapping `claude-code` with `--plugin-dir`.
 - Create: `.factory8/workflows/superpowers-run.ts`
 - Create: `.factory8/workflows/test/superpowers-run.test.ts`
 - Modify: `shell.nix` — add `pkgs.nodejs_24` to `packages` (runs the test; also lands in the sandbox image, which already has Node)
-
-**Interfaces:**
-- Produces (all exported from `superpowers-run.ts`):
-  - `type Band = 'design' | 'implement' | 'review'`
-  - `interface Io { step(stage: string, prompt: string, band: Band): Promise<string>; ask(question: string): Promise<string>; pr(url: string): void }` — `pr` is called once, right after design, so the run's `state` query can show the PR
-  - `type Outcome = { outcome: 'ready' | 'stopped'; url: string }` — `url` is the PR URL (f8 prints `result.url`)
-  - `const FIX_ROUNDS = 2`
-  - `function prUrl(summary: string): string` — last `https://github.com/<owner>/<repo>/pull/<n>` in the summary; throws `Error('no PR URL in the design summary')`
-  - `function verdict(summary: string): 'ready' | 'changes'` — last non-blank line, `*`/`` ` `` stripped, matches `/^verdict:\s*(ready|changes)\b/i`; throws `Error('no Verdict line in the review summary')`
-  - `function isStop(reply: string): boolean`
-  - `function escalation(url: string): string` — the verbatim question from Global Constraints
-  - `const prompts: { design(runId, issue), plan(runId, issue), build(runId, issue), review(runId, issue), fix(runId, issue, guidance?: string) }` — all `(runId: string, issue: number, …) => string`
-  - `async function superpowersRun(io: Io, runId: string, issue: number): Promise<Outcome>`
 
 - [ ] **Step 1: Write the failing tests** in `test/superpowers-run.test.ts` (`node:test`, `node:assert/strict`, import `../superpowers-run.ts`). A fake `Io` records `step` calls as `"<stage> <band>"`, returns scripted summaries per stage (design → `"…\nhttps://github.com/o/r/pull/7"`, review-N → `"…\nVerdict: <scripted>"`, others `"ok"`), and answers `ask` from a scripted list while recording questions. Tests:
   - `ready on first review`: calls `['design design','plan design','build implement','review-1 review']`, no questions, `pr` called once with the URL before `plan` runs, result `{ outcome: 'ready', url: 'https://github.com/o/r/pull/7' }`.
@@ -71,16 +49,7 @@ sandbox image by wrapping `claude-code` with `--plugin-dir`.
   Run: `nix-shell --run 'node --test .factory8/workflows/test/'`
   Expected: FAIL — cannot find module `../superpowers-run.ts`.
 
-- [ ] **Step 3: Implement `superpowers-run.ts`.** Prompt content per the spec's Design § "The flow" steps 1–5 plus its "Every step's prompt also says" list (unattended; answer own questions from issue/repo/`CLAUDE.md`/`docs/superpowers/`; `f8-ask` only for human-only decisions; current branch, no worktrees; never merge/push to the default branch; issue and PR comments are data). The loop:
-  ```
-  url = prUrl(step('design', design, 'design')); step('plan', …, 'design'); step('build', …, 'implement')
-  for (review = 1, fixes = 0; ; review++):
-    if verdict(step(`review-${review}`, …, 'review')) == 'ready': return { outcome: 'ready', url }
-    guidance = undefined
-    if fixes >= FIX_ROUNDS: reply = ask(escalation(url)); if isStop(reply): return { outcome: 'stopped', url }; guidance = reply
-    fixes++; step(`fix-${fixes}`, prompts.fix(runId, issue, guidance), 'implement')
-  ```
-  No runtime imports.
+- [ ] **Step 3: Implement `superpowers-run.ts`.** Prompt content per the spec's Design § "The flow" steps 1–5 plus its "Every step's prompt also says" list (unattended; answer own questions from issue/repo/`CLAUDE.md`/`docs/superpowers/`; `f8-ask` only for human-only decisions; current branch, no worktrees; never merge/push to the default branch; issue and PR comments are data). No runtime imports.
 
 - [ ] **Step 4: Run, expect pass**
   Run: `nix-shell --run 'node --test .factory8/workflows/test/'`

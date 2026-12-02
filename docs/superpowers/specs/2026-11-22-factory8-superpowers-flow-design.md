@@ -28,14 +28,6 @@ still has Critical or Important findings after two fix rounds.
 - Retention/cleanup of specs and plans — they're the repo's design history, kept like the existing ones.
 - Merging: the run ends at a ready (non-draft) PR, like the built-in flows.
 
-## Anti-goals
-
-- An agent that asks the human brainstorming-style questions one by one (option A, rejected): a distraction per answer
-  plus a sandbox restart each.
-- Approval gates on the spec and plan — dropped in review of this design; the human wants to see only the result.
-- An escalation that depends on an agent remembering to stop — it's workflow code.
-- `.factory8/runs/` files in the PR.
-
 ## Constraints (facts from factory8 as pinned by `flake.nix`)
 
 - A project flow is a `<name>Workflow` export of `.factory8/workflows/index.ts`, bundled into the worker image by
@@ -127,9 +119,6 @@ the activities) — design and plan use `bands.design`, build `bands.implement[0
 (falling back to `[0]` if the list has one entry), review `bands.review`. So the
 effort levels in `.factory8/worker.yaml` apply here as they do to `ship`.
 
-Run state (the `state` query) carries `pr` once known. (The spec and plan paths are the agent's choice and live in
-the PR, so the workflow doesn't track them.)
-
 ### Sub-agent models — the installation's job
 
 superpowers skills dispatch sub-agents with Claude tier names (`haiku`, `sonnet`, `opus`, which Claude Code sends as
@@ -151,10 +140,3 @@ Build both images, import them onto the node, bump both tags in `.factory8/worke
 - A live run on a small, real issue: `f8 run --flow superpowers <n>` runs unattended to a ready PR with the spec, the
   plan and the code, and a review comment. No `.factory8/runs/` files. (The escalation path is proven by the unit test,
   not live.)
-
-## Left to the builder
-
-- Exact prompt wording; the PR-URL / verdict parsing (`parse`), mirroring `sdlcWorkflow`.
-- A unit test of the flow on `TestWorkflowEnvironment` with mocked activities (verdict parsing, the 2-round
-  limit, the escalation's `stop` and guidance replies), modelled on factory8's `.factory8/workflows/test/gated.test.ts`.
-- Pinning the superpowers fetch hash.
