@@ -33,6 +33,11 @@ spec:
         description: "Key Honcho sends to the LLM endpoint. LLM calls fail until the key is correct. Models must exist there under the names gpt-5.4-mini and text-embedding-3-small, or be renamed with custom variables."
         sensitive: true
         required: true
+      - name: AUTH_USE_AUTH
+        label: "Require API tokens"
+        description: "Require a token on every Honcho API call. Off: anyone who can reach honcho.<your-domain> can read and write its memory. On: MCP clients and SDKs need a token; mint one with python scripts/generate_jwt.py --admin --print-only in the Honcho container."
+        type: boolean
+        default: "false"
       - name: DB_PASSWORD
         label: "Database password"
         description: "Password of the bundled PostgreSQL database."
