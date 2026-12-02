@@ -275,8 +275,8 @@ Built test-first as one task: the script is the deliverable, the harness is its 
 
 - `bash scripts/test-check-renovate-markers.sh` → `PASS`.
 - `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` → `OK`, `52 files scanned, 37 markers in 37 files, all extracted`.
-- `renovate-markers` job present and green on the PR; present in the `push` run after merge.
-- No `apps/` or `components/` file in `git diff --stat master…HEAD`.
+- `renovate-markers` job present and green on the PR (run 46993547980, 2026-12-02: `OK` / `52 files scanned, 37 markers in 37 files, all extracted`, under `nix-shell`); present in the `push` run after merge.
+- No `apps/` or `components/` *manifest* in `git diff --stat master…HEAD` — `components/README.md` (spec Scope) is the one intended exception; the 23 files are untouched.
 
 ## Decisions made here (unattended; all overridable)
 
