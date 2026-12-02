@@ -3,7 +3,8 @@
 # volume is factory8-sandboxes'. agentsview requires a bearer token on every
 # request — Secret factory8-viewer, synced by externalsecret-viewer.yaml — so
 # a direct call at the Service, from a sandbox say, must carry it; the farm
-# sidecar sends it on each sync.
+# sidecar sends it on each sync, and for a signed-in user the middleware
+# sidecar keeps Traefik able to add it (see that container).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,6 +22,10 @@ spec:
         app.kubernetes.io/name: factory8
         app.kubernetes.io/component: viewer
     spec:
+      # The renderer's ServiceAccount (rbac.yaml). The pod-level flag only
+      # stops the automatic mount: the token reaches the middleware container
+      # alone, through its projected volume.
+      serviceAccountName: factory8-viewer-middleware
       automountServiceAccountToken: false
       # agentsview drops a projects folder missing at its start and never looks
       # again, so it exists before.
@@ -93,6 +98,40 @@ spec:
               readOnly: true
             - name: farm
               mountPath: /farm
+        # The token renderer. Traefik adds the header after SSO so a signed-in
+        # user never sees a token form, while a direct call at the Service —
+        # from a sandbox — still needs the token. That puts the token inside
+        # a Middleware, a non-Secret resource: ESO syncs Secrets only and Flux
+        # substitution must not carry settings, so every 30 s this sidecar
+        # server-side-applies it from the Secret. A failed apply logs and
+        # retries next tick; the container never exits. Flux never sees the
+        # Middleware (it is not in the Kustomization), and its own field
+        # manager means no conflict with Flux's applies.
+        - name: middleware
+          image: curlimages/curl
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: factory8-viewer
+                  key: token
+          command: [sh, -c]
+          args:
+            - |
+              SA=/var/run/secrets/kubernetes.io/serviceaccount
+              while :; do
+                printf 'apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: factory8-viewer-token\n  namespace: factory8-sandboxes\nspec:\n  headers:\n    customRequestHeaders:\n      Authorization: "Bearer %s"\n' "$TOKEN" \
+                  | curl -sS --fail --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
+                      -H 'Content-Type: application/apply-patch+yaml' -XPATCH \
+                      'https://kubernetes.default.svc/apis/traefik.io/v1alpha1/namespaces/factory8-sandboxes/middlewares/factory8-viewer-token?fieldManager=factory8-viewer&force=true' \
+                      --data-binary @- || echo 'apply failed; retrying'
+                sleep 30
+              done
+          volumeMounts:
+            - name: middleware-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
       volumes:
         # Links to each step's project directory on the sessions volume, outside
         # it, so agentsview watches one directory.
@@ -106,3 +145,22 @@ spec:
           persistentVolumeClaim:
             claimName: factory8-sessions
             readOnly: true
+        # The renderer's credentials for the API, in its container alone: a
+        # short-lived token for its ServiceAccount, the cluster CA and the
+        # namespace — what the automatic mount would have provided.
+        - name: middleware-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace

@@ -201,9 +201,11 @@ ck "projected token path and expiry" "$V"' | .spec.template.spec.volumes | map(s
 ck "projected CA and namespace" "$V"' | .spec.template.spec.volumes | map(select(.name=="middleware-token")) | .[0].projected | .sources[1].configMap.name + " " + .sources[2].downwardAPI.items[0].fieldRef.fieldPath' 'kube-root-ca.crt metadata.namespace'
 yq "$V"' | .spec.template.spec.containers[2].args[0]' /tmp/f8.yaml > /tmp/f8-renderer.sh
 for pat in '^SA=/var/run/secrets/kubernetes.io/serviceaccount$' 'application/apply-patch\+yaml' 'fieldManager=factory8-viewer&force=true' 'namespaces/factory8-sandboxes/middlewares/factory8-viewer-token' 'apply failed; retrying'"'"'$' '^ *sleep 30$'; do grep -Eq "$pat" /tmp/f8-renderer.sh || { echo "FAIL renderer loop lacks: $pat"; exit 1; }; done
-! grep -q '\${' /tmp/f8-renderer.sh
+if grep -q '\${' /tmp/f8-renderer.sh; then echo 'FAIL brace/parameter expansion in renderer loop'; exit 1; fi
 TOKEN=0123deadbeef; grep '^ *printf ' /tmp/f8-renderer.sh | sed 's/^ *//' | TOKEN="$TOKEN" sh > /tmp/f8-mw.yaml
-grep -q 'Authorization: "Bearer 0123deadbeef"' /tmp/f8-mw.yaml && kubeconform -strict -summary -schema-location default -schema-location https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/traefik.io/middleware_v1alpha1.json /tmp/f8-mw.yaml | grep -q 'Valid: 1, Invalid: 0'
+if ! grep -q 'Authorization: "Bearer 0123deadbeef"' /tmp/f8-mw.yaml; then echo 'FAIL rendered Middleware lacks the bearer header'; exit 1; fi
+if ! kubeconform -strict -summary -schema-location default -schema-location https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/traefik.io/middleware_v1alpha1.json /tmp/f8-mw.yaml > /tmp/f8-mw-valid.txt; then echo 'FAIL kubeconform on the rendered Middleware:'; cat /tmp/f8-mw-valid.txt; exit 1; fi
+if ! grep -q 'Valid: 1, Invalid: 0' /tmp/f8-mw-valid.txt; then echo 'FAIL rendered Middleware is not Valid: 1, Invalid: 0:'; cat /tmp/f8-mw-valid.txt; exit 1; fi
 ```
 
 - [ ] **Step 2: Run it** — Expected: FAIL on the first assertion (`got [viewer,farm]`).
