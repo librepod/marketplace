@@ -157,18 +157,20 @@ every file under the repo matched by `managerFilePatterns`; explicit paths are c
 caller's working directory (fixtures in the harness, a single file locally). Needs `node` on PATH (`nix-shell shell.nix`
 in CI). The logic runs as a Node program embedded in the script (heredoc; a sibling `.js` file is the builder's call).
 
-Rules. Each failure prints `::error file=<path>::<message>` (GitHub annotation, as the `catalog-categories` job
-does) and the script exits 1; success prints `OK` and one summary line (`renovate markers: 52 files scanned, 37
+Rules. Each failure prints `::error file=<path>[,line=<n>]::<message>` (GitHub annotation, as the
+`catalog-categories` job does; `line=` where the fault is on one line) and the script exits 1; success prints `OK` and one summary line (`renovate markers: 52 files scanned, 37
 markers in 37 files, all extracted` — scanned files and marker files both named).
 
-1. **Config readable.** `renovate.json5` must hold a `customType: "regex"` entry with non-empty `managerFilePatterns`
-   and `matchStrings`, every pattern in Renovate's `/regex/` or `/regex/i` form (the only forms the script interprets;
-   a glob or a negated pattern fails loudly instead of being guessed at). Each fault has its own message, so the red
-   run explains
-   itself: `no customType: "regex" manager — nothing for this check to read`, `has <n> customType: "regex" managers;
-   this check reads exactly one`, `regex custom manager has an empty <managerFilePatterns|matchStrings>`,
-   `managerFilePatterns: "<pattern>" is not a /regex/ pattern (expected /…/ or /…/i) — this check cannot evaluate it`.
-   A broken read must fail loudly, never scan nothing and pass.
+1. **Config readable.** `renovate.json5` must hold a `customType: "regex"` entry (bare or quoted key — JSON5 allows
+   both) with non-empty `managerFilePatterns` and `matchStrings`, `matchStringsStrategy` unset or `any` (the only
+   strategy modelled), every pattern in Renovate's `/regex/` or `/regex/i` form (the only forms the script interprets;
+   a glob or a negated pattern fails loudly instead of being guessed at), every string literal decodable. Each fault
+   has its own message, so the red run explains itself: `no customType: "regex" manager — nothing for this check to
+   read`, `has <n> customType: "regex" managers; this check reads exactly one`, `regex custom manager has an empty
+   <managerFilePatterns|matchStrings>`, `managerFilePatterns: "<pattern>" is not a /regex/ pattern (expected /…/ or
+   /…/i) — this check cannot evaluate it`, `matchStringsStrategy: "<v>" — this check models only "any"`, `matchStrings
+   entry does not compile`, `cannot decode a string literal near …`. A broken read must fail loudly — as an annotation,
+   never a stack trace — and never scan nothing and pass.
 2. **Patterns still cover the tree.** Every `apps/*/metadata.yaml` and `components/*/component.yaml` present must be
    matched by at least one `managerFilePatterns` entry; otherwise fail (`renovate.json5 managerFilePatterns no
    longer covers <file>`). Without this, narrowing the patterns just shrinks the scan set and the check goes green
@@ -180,10 +182,13 @@ markers in 37 files, all extracted` — scanned files and marker files both name
    only when some match (a) spans it (marker offset within `[match.index, match.index + match[0].length)`), (b) has
    it as the **first** marker line in that span — a second marker stacked above the same `version:` is swallowed by
    Renovate as a plain comment line, so it is reported unextracted — and (c) spans no whitespace character outside
-   RE2's `\s` (`\v`, NBSP, other Unicode spaces; §3.8). Fail per unextracted marker:
+   RE2's `\s` (`\v`, NBSP, other Unicode spaces; §3.8). Fail per unextracted marker, naming the cause:
    `apps/x/metadata.yaml: line 14: '# renovate:' marker is not extracted by renovate.json5 matchStrings — only
-   comment lines may sit between the marker and version:` (for (c): `… whitespace Renovate's regex engine does not
-   recognize`).
+   comment lines may sit between the marker and version:` (a non-comment line, or nothing, follows); for (b): `… — a
+   second '# renovate:' marker above the same version: is swallowed as a comment line`; for (c): `… — whitespace
+   Renovate's regex engine does not recognize`; and when comment lines do reach `version:` after the marker, the marker
+   itself is at fault: `… — comment lines do reach version: after it, so the marker's own syntax is at fault`.
+
 4. **No blind near-markers.** Any line whose text contains `#\s*renov\w*\s*:\s*(datasource|depName)\s*=` (case-
    insensitive, **not** anchored to the start of the comment) that is not a marker line fails: `marker-like comment
    Renovate will not see`. This catches `# renovetes:`, `# renovate :`, a missing space, a capitalised `# Renovate:`
@@ -223,12 +228,19 @@ there, and a naive scan for quoted strings returns nothing usable in that shape.
 | `apps/exotic-ws/metadata.yaml` | marker, a line holding only an NBSP (U+00A0), `version:` — JS `\s` matches it, RE2's does not | fail, `whitespace` |
 | `apps/prose/metadata.yaml` | comment "no renovate annotation — move both by hand", no marker | pass |
 | `apps/two-markers/metadata.yaml` | one good marker, one with a key between | fail names only the broken line |
+| `apps/two-good/metadata.yaml` | two markers, each above its own `version:` | pass — both extracted, `2 markers in 1 files` |
+| `apps/malformed/metadata.yaml` | `# renovate: datasource=docker` (no `depName`) above `version:` | fail, tail names `the marker's own syntax` |
 | `components/c/component.yaml` | marker + `version:` | pass (component pattern) |
 | `apps/unmarked/metadata.yaml` | `version:` without marker | pass |
 | config regression | rewrite the fixture `renovate.json5` with the pre-#409 regex (drop `(?:#[^\n]*\s+)*`) | `apps/between` fails; `apps/adjacent` and `apps/blank` still pass (the remaining `\s+` always matched a blank line — only comment lines needed the dropped group) |
 | patterns narrowed | rewrite the fixture `managerFilePatterns` to the apps pattern only | fail, `no longer covers components/c/component.yaml` |
 | config missing | `renovate.json5` without a regex manager | fail, `no customType: "regex" manager` |
-| config: two regex managers / empty `matchStrings` / glob pattern | the fixture config with each fault | fail — one message per fault (`has 2 customType: "regex" managers`, `empty matchStrings`, `is not a /regex/ pattern`) |
+| config: two regex managers / empty `matchStrings` / empty `managerFilePatterns` / glob / `!…`-negated pattern | the fixture config with each fault | fail — one message per fault (`has 2 customType: "regex" managers`, `empty matchStrings`, `empty managerFilePatterns`, `is not a /regex/ pattern`) |
+| config: `matchStringsStrategy: "combination"` | the fixture config | fail, `this check models only "any"` |
+| config: an undecodable string literal (`\q`) | the fixture config | fail, `cannot decode`, as an annotation — never a stack trace |
+| config: quoted keys (`"customType": "regex"`) | the fixture config rewritten with quoted keys | pass — Renovate accepts them, so does the check |
+| a second `matchString` is the one that extracts | `matchStrings[0]` requires `registryUrl=`, `[1]` is the real one | pass — all matchStrings run and the matches are unioned (§8) |
+| `/…/i` honoured, not merely accepted | uppercase pattern `/APPS\/.*\/METADATA\.yaml/i` on the clean tree | pass, full summary — with the flag dropped, the floor fails |
 | explicit path from a subdirectory | `bash scripts/check-renovate-markers.sh ../apps/between/metadata.yaml` run from `scripts/` | resolved against the caller's directory: pass; the `key-between` twin fails naming `apps/key-between/metadata.yaml` |
 | clean tree | all-passing fixtures | exit 0, `OK` |
 
@@ -301,9 +313,10 @@ enforce-admins) but no required status checks (`required_status_checks: null`) a
 - **False green if the script's engine diverged from Renovate's.** Same `g`-flag loop; the one engine-sensitive
   construct (`\s`, §3.8) is guarded by rule 3(c); the daily Renovate run remains the end-to-end proof and the
   dashboard's `regex` count the secondary signal.
-- **The JSON5 string extraction breaks on a config edit** (a second matchString, fields reordered). The script runs
-  *all* matchStrings and unions the matches, and fails loudly when it cannot read the config (rule 1) rather than
-  scanning nothing.
+- **The JSON5 string extraction breaks on a config edit** (a second matchString, fields reordered, quoted keys). The
+  script runs *all* matchStrings and unions the matches, accepts bare or quoted keys, and fails loudly when it cannot
+  read the config (rule 1 — including a literal it cannot decode, and a `matchStringsStrategy` other than `any`)
+  rather than scanning nothing.
 - **The near-marker rule flags a deliberate comment.** It requires `#` + `renov<word>:` followed by `datasource=` /
   `depName=`, anywhere on the line; every prose comment in the tree today lacks that shape (§3.2, §5.1 rule 4 —
   checked against all 52 files); the `prose` fixture pins it.
@@ -319,12 +332,20 @@ enforce-admins) but no required status checks (`required_status_checks: null`) a
   kustomization.yaml` (5 — three of them the trailing `newTag: … # renovate:` form),
   `apps/hermes-agent/overlays/librepod/kustomization.yaml` (1) and `apps/remnawave-admin/overlays/librepod/
   kustomization.yaml` (4). Either extend a regex manager's patterns to them or drop the comments; a follow-up issue
-  should list all three so none is forgotten.
+  should list all three so none is forgotten. Either route needs a change to this check too: widening the regex
+  manager's `managerFilePatterns` to overlays makes rule 4 flag every trailing `newTag: … # renovate:` line (the
+  marker is after the value, where the regex cannot see it), and a second regex manager trips rule 1's "reads exactly
+  one".
 - `scripts/audit-apps.sh` "Renovate datasource notes" are stale (marketplace-ui and immich carry no `spec.version`
   marker by design now) — refresh or drop the block.
 - cert-manager and reflector are chart==app-version charts without the `# lockstep:` marker that
   `check-version-lockstep.sh` check 2 needs; worth deciding deliberately, separately from #394.
 - Optional: run the `scripts/test-*.sh` harnesses that back the `validate-apps.yaml` jobs in CI.
+- `check-renovate-markers.sh` walks the tree with a plain directory walk (`.git/` and `node_modules/` skipped), not
+  `git ls-files`: a gitignored scratch tree holding an `apps/*/metadata.yaml` with a marker-shaped comment fails a
+  *local* run (CI checkouts carry nothing ignored). Also not modelled: a `ignorePaths`/`ignoreTests` edit to the
+  config, which blinds Renovate while this check stays green. Both are one `git ls-files -co --exclude-standard`
+  call away if they ever bite.
 - Repository settings (outside the repo): a ruleset, or required status checks on the existing `master` protection,
   making the `validate-apps.yaml` jobs required — today none of them blocks a merge.
 

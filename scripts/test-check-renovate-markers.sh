@@ -65,6 +65,11 @@ EOF
     '# renovate: datasource=docker depName=a/one' 'version: "1.0.0"' 'other:' \
     '# renovate: datasource=docker depName=a/two' 'displayName: "X"' 'version: "2.0.0"'
   mkf apps/unmarked/metadata.yaml 'version: "1.0.0"'
+  mkf apps/two-good/metadata.yaml \
+    '# renovate: datasource=docker depName=a/one' 'version: "1.0.0"' 'other:' \
+    '# renovate: datasource=docker depName=a/two' 'version: "2.0.0"'
+  mkf apps/malformed/metadata.yaml \
+    '# renovate: datasource=docker' 'version: "1.0.0"'
   mkf components/c/component.yaml \
     '# renovate: datasource=docker depName=a/comp' 'version: "v1.104.2"'
 }
@@ -89,17 +94,18 @@ cfg_sub() { # <from> <to> — literal substring replace in the fixture renovate.
     if (!s.includes(from)) throw new Error("cfg_sub: anchor not found: " + from);
     fs.writeFileSync(f, s.replace(from, () => to));'
 }
-clean_tree() { new_tree; rm -rf "$T"/apps/{key-between,no-version,near-miss,trailing-marker,stacked,exotic-ws,two-markers}; }
+clean_tree() { new_tree; rm -rf "$T"/apps/{key-between,no-version,near-miss,trailing-marker,stacked,exotic-ws,two-markers,malformed}; }
+SUMMARY='renovate markers: 8 files scanned, 7 markers in 6 files, all extracted'  # adjacent, between, blank, trailing, two-good, prose, unmarked, components/c
 
 clean_tree_passes() {
   clean_tree; run
   [ "$RC" -eq 0 ] || fail "clean_tree: expected exit 0, got $RC ($(cat "$TMP/err"))"
   grep -q '^OK$' "$TMP/out" || fail "clean_tree: no OK: $(cat "$TMP/out")"
-  grep -q '^renovate markers: 7 files scanned, 5 markers in 5 files, all extracted$' "$TMP/out" \
-    || fail "clean_tree: summary mismatch: $(cat "$TMP/out")"
+  grep -q "^$SUMMARY\$" "$TMP/out" || fail "clean_tree: summary mismatch: $(cat "$TMP/out")"
 }
 key_between_fails() {
   new_tree; expect_fail key_between "apps/key-between/metadata.yaml: line 2: '# renovate:' marker is not extracted"
+  grep -q '^::error file=apps/key-between/metadata.yaml,line=2::' "$TMP/err" || fail "key_between: annotation lacks file=,line=: $(head -1 "$TMP/err")"
 }
 no_version_fails() {
   new_tree; expect_fail no_version "apps/no-version/metadata.yaml: line 2: .*not extracted"
@@ -142,8 +148,25 @@ stacked_fails_on_second_line_only() {  # explicit file: "exactly one error" need
   new_tree; run apps/stacked/metadata.yaml
   [ "$RC" -eq 1 ] || fail "stacked: expected exit 1, got $RC"
   [ "$(grep -c 'not extracted' "$TMP/err")" -eq 1 ] || fail "stacked: expected one error: $(cat "$TMP/err")"
-  grep -q 'apps/stacked/metadata.yaml: line 3:' "$TMP/err" || fail "stacked: line 3 not named: $(cat "$TMP/err")"
+  grep -q "apps/stacked/metadata.yaml: line 3: .*a second '# renovate:' marker" "$TMP/err" || fail "stacked: line 3 + stacking tail not named: $(cat "$TMP/err")"
   ! grep -q 'line 2:' "$TMP/err" || fail "stacked: line 2 wrongly named: $(cat "$TMP/err")"
+}
+malformed_marker_names_its_own_syntax() {  # comment lines do reach version: after it — the marker itself is at fault
+  new_tree; run apps/malformed/metadata.yaml
+  [ "$RC" -eq 1 ] || fail "malformed: expected exit 1, got $RC"
+  grep -q "apps/malformed/metadata.yaml: line 2: .*marker's own syntax" "$TMP/err" || fail "malformed: $(cat "$TMP/err")"
+  ! grep -q 'only comment lines may sit' "$TMP/err" || fail "malformed: misleading tail: $(cat "$TMP/err")"
+}
+two_valid_markers_pass() {  # both markers in one file are extracted, not just the first match
+  new_tree; expect_pass two_good apps/two-good/metadata.yaml
+  grep -q '^renovate markers: 1 files scanned, 2 markers in 1 files, all extracted$' "$TMP/out" \
+    || fail "two_good: summary mismatch: $(cat "$TMP/out")"
+}
+second_matchstring_extracts() {  # spec §8: all matchStrings run and the matches are unioned
+  new_tree
+  cfg_sub '      "# renovate: datasource=' '      "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) registryUrl=(?<registryUrl>\\S+)\\s+version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
+      "# renovate: datasource='
+  expect_pass second_matchstring apps/adjacent/metadata.yaml
 }
 exotic_whitespace_fails() {
   new_tree; expect_fail exotic_ws "apps/exotic-ws/metadata.yaml: line 2: .*whitespace Renovate's regex engine does not recognize"
@@ -190,30 +213,73 @@ config_with_broken_matchstring_fails() {
   cfg_sub '(?<datasource>\\S+)' '(?<datasource>\\S+'   # unterminated group
   expect_fail broken_matchstring 'matchStrings entry does not compile'
 }
-pattern_flag_i_passes() {
+pattern_flag_i_passes() {  # /i must be HONOURED, not merely accepted: an uppercase pattern only matches with it
   clean_tree
-  cfg_sub '"/apps/.*/metadata\\.yaml/"' '"/apps/.*/metadata\\.yaml/i"'
+  cfg_sub '"/apps/.*/metadata\\.yaml/"' '"/APPS\\/.*\\/METADATA\\.yaml/i"'
   run
   [ "$RC" -eq 0 ] || fail "pattern_flag_i: expected exit 0, got $RC ($(cat "$TMP/err"))"
-  grep -q '^renovate markers: 7 files scanned, 5 markers in 5 files, all extracted$' "$TMP/out" \
-    || fail "pattern_flag_i: summary mismatch: $(cat "$TMP/out")"
+  grep -q "^$SUMMARY\$" "$TMP/out" || fail "pattern_flag_i: summary mismatch: $(cat "$TMP/out")"
 }
 pattern_glob_fails_loudly() {
   new_tree
   cfg_sub '"/apps/.*/metadata\\.yaml/"' '"apps/**/metadata.yaml"'
   expect_fail glob 'apps/\*\*/metadata\.yaml" is not a /regex/ pattern'
 }
+pattern_negated_fails_loudly() {  # Review Focus 5: `!…` is a form Renovate accepts and this check refuses loudly
+  new_tree
+  cfg_sub '"/apps/.*/metadata\\.yaml/"' '"!/apps/.*/metadata\\.yaml/"'
+  expect_fail negated 'managerFilePatterns: "!/apps/'
+}
+config_with_empty_patterns_fails() {
+  new_tree
+  cfg_sub 'managerFilePatterns: ["/apps/.*/metadata\\.yaml/", "/components/.*/component\\.yaml/",]' 'managerFilePatterns: [],'
+  expect_fail empty_patterns 'regex custom manager has an empty managerFilePatterns'
+}
+config_with_quoted_keys_passes() {  # JSON5 allows "key": — Renovate accepts it, so must this check
+  clean_tree
+  cat > "$T/renovate.json5" <<'EOF'
+{
+  "extends": ["config:recommended"],
+  "kustomize": { "managerFilePatterns": ["/apps/.*/overlays/.*/kustomization\\.ya?ml/",], },
+  "customManagers": [{ "customType": "regex",
+    "managerFilePatterns": ["/apps/.*/metadata\\.yaml/", "/components/.*/component\\.yaml/",],
+    "matchStrings": [
+      "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+(?:#[^\\n]*\\s+)*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
+    ], },]
+}
+EOF
+  run
+  [ "$RC" -eq 0 ] || fail "quoted_keys: expected exit 0, got $RC ($(cat "$TMP/err"))"
+  grep -q "^$SUMMARY\$" "$TMP/out" || fail "quoted_keys: summary mismatch: $(cat "$TMP/out")"
+}
+config_with_bad_escape_fails_with_annotation() {  # \q is not a JSON escape: a loud rule-1 failure, never a stack trace
+  new_tree
+  cfg_sub '      "# renovate: datasource=' '      "# \q renovate: datasource='
+  expect_fail bad_escape 'renovate.json5: cannot decode'
+  grep -q '^::error file=renovate.json5::' "$TMP/err" || fail "bad_escape: no annotation: $(cat "$TMP/err")"
+  ! grep -q 'at .*node:internal' "$TMP/err" || fail "bad_escape: stack trace leaked: $(cat "$TMP/err")"
+  return 0
+}
+config_with_strategy_fails_loudly() {  # combination/recursive have semantics this check does not model
+  new_tree
+  cfg_sub 'customType: "regex",' 'customType: "regex", matchStringsStrategy: "combination",'
+  expect_fail strategy 'matchStringsStrategy: "combination".*this check models only "any"'
+}
 
 for t in clean_tree_passes key_between_fails no_version_fails \
          serge_between_passes blank_line_between_passes trailing_comment_passes \
          near_miss_fails near_miss_variants trailing_marker_fails \
          explicit_path_from_subdir explicit_missing_file_fails \
-         stacked_fails_on_second_line_only exotic_whitespace_fails prose_passes \
+         stacked_fails_on_second_line_only malformed_marker_names_its_own_syntax \
+         two_valid_markers_pass second_matchstring_extracts \
+         exotic_whitespace_fails prose_passes \
          two_markers_names_only_broken unmarked_passes component_passes \
          config_regression_pre409_regex patterns_narrowed_fails \
          config_without_regex_manager_fails config_with_two_regex_managers_fails \
-         config_with_empty_matchstrings_fails config_with_broken_matchstring_fails \
-         pattern_flag_i_passes pattern_glob_fails_loudly; do
+         config_with_empty_matchstrings_fails config_with_empty_patterns_fails \
+         config_with_broken_matchstring_fails config_with_bad_escape_fails_with_annotation \
+         config_with_quoted_keys_passes config_with_strategy_fails_loudly \
+         pattern_flag_i_passes pattern_glob_fails_loudly pattern_negated_fails_loudly; do
   "$t"; echo "ok $t"
 done
 echo PASS
