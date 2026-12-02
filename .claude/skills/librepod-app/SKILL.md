@@ -526,11 +526,12 @@ spec:
   category: "<Category>"         # e.g. Security, Productivity, Development
   website: "<upstream URL>"
 
+  # Kustomize type, or lockstep Helm only — see "Image versions"
+  # renovate: datasource=docker depName=<org>/<image>
   version: "<upstream app version>"   # e.g. "2.353.0" — ALWAYS the application version actually deployed, never the Helm chart version.
                                       # Kustomize type: the overlay's images[].newTag. Helm type: the pinned chart's baked
                                       # image tag / appVersion — derived, not independent (see "Image versions" above);
-                                      # move spec.version and the chart pin in the same change, and keep any renovate
-                                      # annotation OFF it (a docker-datasource annotation would drift it past the chart).
+                                      # move spec.version and the chart pin in the same change.
 
   source:
     type: oci-kustomize
@@ -615,6 +616,8 @@ spec:
         - source.yaml
         - release.yaml
 ```
+
+> **Renovate marker contract.** `# renovate: datasource=<docker|github-releases|helm|…> depName=<name>[ registryUrl=<url>][ extractVersion=<regex>]` — field order is fixed; the captured value is the `version:` line (one token, quotes optional, a trailing comment is fine). Own line, **directly above `version:`**. Other hints go **above the marker**: `# serge: notesRepo=…` is greped anywhere in the file by the AI reviewer, so its position is free — put it before (`apps/collie/metadata.yaml` is the in-tree example). The regex tolerates full comment lines between the marker and `version:` (since #409), so an existing `# serge:` line there is **valid — leave it where it is** (moving it re-publishes the app artifact for nothing). A non-comment line between the two breaks the match and Renovate silently stops tracking the dep — `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on that, and `validate-apps.yaml` runs it on every PR that touches its `paths:` filters (`apps/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep.
 
 > **Self-built apps (marketplace-ui, casdoor-sso-controller) have TWO versions.**
 > These two apps are built by LibrePod from source colocated in this monorepo
@@ -1108,7 +1111,7 @@ into an app. To let an app offer one:
   every `from: app` value the component declares.
 - Run `nix-shell shell.nix --run 'bash scripts/check-app-components.sh <app>'`.
 
-Authoring rules and the descriptor format: `components/README.md`.
+Authoring rules and the descriptor format: `components/README.md`. The same `# renovate:` marker rules apply to `spec.version` in `components/<name>/component.yaml` (Renovate's regex manager covers it; `scripts/check-renovate-markers.sh` checks it).
 
 ## Conventions
 
@@ -1160,6 +1163,22 @@ Base PVC has no `storageClassName`. The `patch-storage-class.yaml` in the overla
 ### Image tag — overlay only (Kustomize type)
 
 Base deployment has `image: nginx` (no tag). Overlay sets `images[].newTag: 1.25-alpine`. Helm-type apps have no equivalent — the chart's baked tag is the version (see "Image versions" under the patch-helmrelease.yaml section).
+
+### Renovate marker — last comment before `version:`, never a second one
+
+The marker is `# renovate: datasource=… depName=…` on its own line. The regex custom manager in `renovate.json5` tolerates *full comment lines* between it and `version:` and nothing else, and Renovate reads a non-match as "nothing to do" — no error, the bump silently becomes image-only and the catalog keeps the old version (#394, fixed by #409). So: put other hints (`# serge: notesRepo=…`, which the AI reviewer greps anywhere in the file) **above** the marker; never a key between the two; never two markers over one `version:`; never a marker after `version:` (the overlay `newTag: … # renovate:` style does not work in `metadata.yaml`). The layout 23 apps carry today — marker, `# serge:` line, `version:` — **is valid; leave it where it is** (reordering re-publishes 23 artifacts for a comment). Whether an app gets a marker at all is decided under "Image versions". `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on any marker Renovate cannot see; `validate-apps.yaml` runs it on every PR that touches its `paths:` filters (`apps/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep.
+
+```yaml
+# ❌ WRONG — a key between marker and version: Renovate sees no dependency here
+  # renovate: datasource=docker depName=org/image
+  displayName: "X"
+  version: "1.0.0"
+
+# ✅ CORRECT — other hints above the marker; only comment lines (or nothing) between
+  # serge: notesRepo=org/image
+  # renovate: datasource=docker depName=org/image
+  version: "1.0.0"
+```
 
 ### Removing a ServiceAccount — set `serviceAccountName: default`, don't delete the field
 

@@ -23,6 +23,9 @@
         // version: — the serge notes bot stamps "# serge: ..." directly after
         // the marker, which broke the contiguous match for 22 of 32 apps
         // (silently: renovate reads a non-match as "nothing to do").
+        // `scripts/check-renovate-markers.sh` runs this regex over every marker
+        // file in CI (`validate-apps.yaml`): it goes red on a marker this regex
+        // stops matching, and on an edit to it that stops matching the tree.
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+(?:#[^\\n]*\\s+)*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
       ],
     },

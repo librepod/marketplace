@@ -203,7 +203,7 @@ Built test-first as one task: the script is the deliverable, the harness is its 
 
 **Docs are verified by reading, not by a test** — the repo has no prose linter; the step records what to look for. Per `CLAUDE.md`'s script/test rule, no test file.
 
-- [ ] **Step 1: Rewrite the example's `version:` comment block** (the four lines after `version: "<upstream app version>"`) so it says *when* the marker is right instead of "keep any renovate annotation OFF it" for every app:
+- [x] **Step 1: Rewrite the example's `version:` comment block** (the four lines after `version: "<upstream app version>"`) so it says *when* the marker is right instead of "keep any renovate annotation OFF it" for every app:
 
   ```yaml
     # Kustomize type, or lockstep Helm only — see "Image versions"
@@ -219,7 +219,7 @@ Built test-first as one task: the script is the deliverable, the harness is its 
 
   > **Renovate marker contract.** `# renovate: datasource=<docker|github-releases|helm|…> depName=<name>[ registryUrl=<url>][ extractVersion=<regex>]` — field order is fixed; the captured value is the `version:` line (one token, quotes optional, a trailing comment is fine). Own line, **directly above `version:`**. Other hints go **above the marker**: `# serge: notesRepo=…` is grepped anywhere in the file by the AI reviewer, so its position is free — put it before (`apps/collie/metadata.yaml` is the in-tree example). The regex tolerates full comment lines between the marker and `version:` (since #409), so an existing `# serge:` line there is **valid — leave it where it is** (moving it re-publishes the app artifact for nothing). A non-comment line between the two breaks the match and Renovate silently stops tracking the dep — `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on that, and `validate-apps.yaml` runs it on every PR that touches its `paths:` filters (`apps/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it (Review round 1, finding 14).
 
-- [ ] **Step 2: Add the Conventions entry** after `### Image tag — overlay only (Kustomize type)`, in the skill's ❌/✅ form — one heading, one prose paragraph, one ```yaml block holding the WRONG/CORRECT pair, the same shape as the ConfigMap convention above it:
+- [x] **Step 2: Add the Conventions entry** after `### Image tag — overlay only (Kustomize type)`, in the skill's ❌/✅ form — one heading, one prose paragraph, one ```yaml block holding the WRONG/CORRECT pair, the same shape as the ConfigMap convention above it:
 
   **Heading:** `### Renovate marker — last comment before ` + backticked `version:` + `, never a second one` (i.e. the heading text is: Renovate marker — last comment before `version:`, never a second one).
 
@@ -239,17 +239,17 @@ Built test-first as one task: the script is the deliverable, the harness is its 
     version: "1.0.0"
   ```
 
-- [ ] **Step 3: One sentence in "Shared components"** (after `Authoring rules and the descriptor format: \`components/README.md\`.`):
+- [x] **Step 3: One sentence in "Shared components"** (after `Authoring rules and the descriptor format: \`components/README.md\`.`):
 
   > The same `# renovate:` marker rules apply to `spec.version` in `components/<name>/component.yaml` (Renovate's regex manager covers it; `scripts/check-renovate-markers.sh` checks it).
 
-- [ ] **Step 3b: One clause in `components/README.md:19`.** Extend the "Version = native version" bullet's parenthetical: `(Renovate bumps both; the \`# renovate:\` marker sits directly above \`spec.version\`, other hints above it — see the librepod-app skill's "Renovate marker" convention)`.
+- [x] **Step 3b: One clause in `components/README.md:19`.** Extend the "Version = native version" bullet's parenthetical: `(Renovate bumps both; the \`# renovate:\` marker sits directly above \`spec.version\`, other hints above it — see the librepod-app skill's "Renovate marker" convention; \`scripts/check-renovate-markers.sh\` checks it)` — the script name is added to the clause so a component author can run the check (and so Step 3d's README hit exists; the first draft of this step omitted it).
 
-- [ ] **Step 3c: Add the `renovate.json5` comment line** (spec §5.5, builder's call — worth it: it is the one place a regex editor looks). In the `matchStrings` comment block, after the line `(silently: renovate reads a non-match as "nothing to do").`, add: `// \`scripts/check-renovate-markers.sh\` runs this regex over every marker file in CI (\`validate-apps.yaml\`).`
+- [x] **Step 3c: Add the `renovate.json5` comment line** (spec §5.5, builder's call — worth it: it is the one place a regex editor looks). In the `matchStrings` comment block, after the line `(silently: renovate reads a non-match as "nothing to do").`, add: `// \`scripts/check-renovate-markers.sh\` runs this regex over every marker file in CI (\`validate-apps.yaml\`).`
 
-- [ ] **Step 3d: Verify by reading.** `grep -n 'check-renovate-markers' .claude/skills/librepod-app/SKILL.md components/README.md renovate.json5` → 2 hits in the skill (contract note + Conventions), 1 in README, 1 in `renovate.json5`; `grep -c 'keep any renovate annotation OFF it' .claude/skills/librepod-app/SKILL.md` → `0`.
+- [x] **Step 3d: Verify by reading.** `grep -n 'check-renovate-markers' .claude/skills/librepod-app/SKILL.md components/README.md renovate.json5` → 3 hits in the skill (contract note, Conventions prose, Shared components), 1 in README, 1 in `renovate.json5`; `grep -c 'keep any renovate annotation OFF it' .claude/skills/librepod-app/SKILL.md` → `0`. Observed 2026-12-02: 3 / 1 / 1 / 0.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
   ```bash
   git add .claude/skills/librepod-app/SKILL.md components/README.md renovate.json5
   git commit -m "docs(skill): document the '# renovate:' marker contract and make the example conditional (#394)"
@@ -284,3 +284,4 @@ Built test-first as one task: the script is the deliverable, the harness is its 
 | *(build)* `markerAt` shape | Renovate's literal prefix `^[ \t]*# renovate: datasource=` (case-sensitive, single spaces), not `#[ \t]*renovate:[ \t]*datasource=` | a spacing variant (`#renovate:`, `# renovate:  `) is a Renovate non-match: reported by rule 4 as "marker-like … will not see" (true) instead of rule 3's "only comment lines may sit between" (false); still red either way; `near_miss_variants` pins it |
 | *(build)* `stacked` / `two-markers` mode | explicit file, not scan | "exactly one error" cannot hold while other failing fixtures share the tree |
 | *(build)* Extra harness cases | `explicit_missing_file_fails`, `config_with_broken_matchstring_fails`, two spacing near-miss variants | rule 1 promises one message per fault and an unreadable explicit path must fail, not crash — each needs its own red |
+| *(build)* renovate.json5 comment | three lines, not one | one line of 100+ characters broke the file's comment width; content as planned |
