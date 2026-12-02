@@ -55,7 +55,7 @@ V='select(.kind=="Deployment" and .metadata.name=="factory8-viewer")'
 I='select(.kind=="Deployment" and .metadata.name=="factory8-inbox")'
 ```
 
-Filters are shell-single-quoted with yq's strings in double quotes (yq takes no single-quoted strings, and has no `startswith`/`index`/`add`); the selectors `$V`/`$I` are spliced in double quotes. Every `ok` is printed; the first `FAIL` names what was got versus wanted.
+Filters are shell-single-quoted with yq's strings in double quotes (yq takes no single-quoted strings, and has no `startswith`/`index`/`add`); the selectors `$V`/`$I` are spliced in double quotes. Every `ok` is printed; the first `FAIL` names what was got versus wanted. Negative assertions are written `if grep -q …; then echo 'FAIL …'; exit 1; fi`, never `! grep …`: under `set -e` an inverted command never triggers errexit, so a `!` line cannot fail a script it does not end.
 
 ## Review Focus
 
@@ -72,6 +72,7 @@ Filters are shell-single-quoted with yq's strings in double quotes (yq takes no 
 **Files:**
 - Create: `apps/factory8/components/factory8-sandboxes/sessions.yaml`
 - Modify: `apps/factory8/components/factory8-sandboxes/rbac.yaml:1-2` (header), `:14` (PVC verbs)
+- Modify: `apps/factory8/components/factory8-sandboxes/namespace.yaml:1-2` (header — the install now also ships the sessions PVC and the workspace StorageClass)
 - Modify: `apps/factory8/components/factory8-sandboxes/kustomization.yaml` (`resources:` += `sessions.yaml`)
 - Modify: `apps/factory8/overlays/librepod/patch-storage-class.yaml` (becomes two documents)
 - Modify: `apps/factory8/overlays/librepod/kustomization.yaml:27-30` (the storage patch loses its `target:`)
@@ -88,7 +89,7 @@ ck "worker Role still has exactly two rules" 'select(.kind=="Role" and .metadata
 ck "StorageClass factory8-workspace" 'select(.kind=="StorageClass") | .metadata.name + " " + .provisioner + " " + .reclaimPolicy + " " + (.parameters | to_entries | map(.key + "=" + .value) | join(","))' 'factory8-workspace k8s-sigs.io/nfs-subdir-external-provisioner Delete onDelete=delete'
 ck "PVC factory8-sessions" 'select(.kind=="PersistentVolumeClaim" and .metadata.name=="factory8-sessions") | .metadata.namespace + " " + .spec.storageClassName + " " + .spec.accessModes[0] + " " + .spec.resources.requests.storage' 'factory8-sandboxes nfs-client ReadWriteMany 20Gi'
 ck "postgres PVC still on nfs-client" 'select(.kind=="PersistentVolumeClaim" and .metadata.name=="postgres") | .metadata.namespace + " " + .spec.storageClassName' 'factory8 nfs-client'
-! grep -q storageClassName apps/factory8/components/factory8-sandboxes/sessions.yaml
+if grep -q storageClassName apps/factory8/components/factory8-sandboxes/sessions.yaml; then echo 'FAIL storageClassName in sessions.yaml'; exit 1; fi
 ```
 
 - [ ] **Step 2: Run it** — Expected: FAIL on the first assertion (`got [create,get]`); the StorageClass/PVC assertions find nothing.
