@@ -22,18 +22,18 @@ spec:
             - name: TEMPORAL_ADDRESS
               value: temporal-frontend:7233
             - name: FACTORY8_MODEL
-              value: glm-5.3
+              value: opus
             - name: FACTORY8_REVIEW_MODEL
-              value: glm-5.3
+              value: opus
             - name: FACTORY8_IMAGES
               value: '{"https://github.com/librepod/marketplace": "marketplace-sandbox:vsy0h5p3zdh6fh2ysmgr0gr1n4j03pwx"}'
             - name: FACTORY8_PLUGIN
               value: https://github.com/factory8/factory8
             - name: FACTORY8_BANDS
               value: >-
-                {"design": {"model": "glm-5.3", "effort": "xhigh"},
-                "acceptance": {"model": "glm-5.3", "effort": "xhigh"},
-                "implement": [{"model": "glm-5.3", "effort": "medium"}, {"model": "glm-5.3", "effort": "xhigh"}],
-                "review": {"model": "glm-5.3", "effort": "xhigh"},
-                "diagnose": {"model": "glm-5.3", "effort": "xhigh"},
-                "finish": {"model": "glm-5.3-flash"}}
+                {"design": {"model": "opus", "effort": "xhigh"},
+                "acceptance": {"model": "opus", "effort": "xhigh"},
+                "implement": [{"model": "sonnet", "effort": "medium"}, {"model": "sonnet", "effort": "xhigh"}],
+                "review": {"model": "opus", "effort": "xhigh"},
+                "diagnose": {"model": "opus", "effort": "xhigh"},
+                "finish": {"model": "haiku"}}
