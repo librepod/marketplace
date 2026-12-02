@@ -1,7 +1,9 @@
 # Runs' sandboxes: one Kata pod and one step PVC per SDLC step, created by the
-# worker at run time — not part of the install, which ships the namespace, the
-# worker's RBAC, the sandbox Secret, the sessions PVC and the cluster-scoped
-# workspace StorageClass (kustomization.yaml).
+# worker at run time — not part of the install. The install-time resources put
+# here (the worker's RBAC, the Secrets, the sessions PVC, the workloads that
+# read it, …) come from the components under components/ that target this
+# namespace; the `components:` list in base/kustomization.yaml is the
+# authoritative list.
 apiVersion: v1
 kind: Namespace
 metadata:
