@@ -215,7 +215,7 @@ if ! grep -q 'Valid: 1, Invalid: 0' /tmp/f8-mw-valid.txt; then echo 'FAIL render
 SA=/var/run/secrets/kubernetes.io/serviceaccount
 while :; do
   printf 'apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: factory8-viewer-token\n  namespace: factory8-sandboxes\nspec:\n  headers:\n    customRequestHeaders:\n      Authorization: "Bearer %s"\n' "$TOKEN" \
-    | curl -sS --fail --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
+    | curl -sS --fail -o /dev/null --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
         -H 'Content-Type: application/apply-patch+yaml' -XPATCH \
         'https://kubernetes.default.svc/apis/traefik.io/v1alpha1/namespaces/factory8-sandboxes/middlewares/factory8-viewer-token?fieldManager=factory8-viewer&force=true' \
         --data-binary @- || echo 'apply failed; retrying'
@@ -223,7 +223,7 @@ while :; do
 done
 ```
 
-A failed apply logs and retries on the next tick; the container never exits. Flux never sees the Middleware (it is not in the Kustomization) and its own field manager means no conflict with Flux's applies. Header comment on the Deployment: why the sidecar exists (Traefik adds the header after SSO, so a signed-in user never sees a token form, while a direct call at the Service — from a sandbox — still needs it).
+A successful apply prints nothing (`-o /dev/null`: the apply response echoes the stored object, token included); a failed apply logs and retries on the next tick; the container never exits. Flux never sees the Middleware (it is not in the Kustomization) and its own field manager means no conflict with Flux's applies. Header comment on the Deployment: why the sidecar exists (Traefik adds the header after SSO, so a signed-in user never sees a token form, while a direct call at the Service — from a sandbox — still needs it).
 - [ ] **Step 4: Run the test** — Expected: all `ok`, render check `Valid: 26`.
 - [ ] **Step 5: Commit**
 

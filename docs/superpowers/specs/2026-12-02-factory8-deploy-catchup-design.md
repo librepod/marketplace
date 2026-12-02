@@ -291,7 +291,7 @@ so nothing else in the entry reaches the pod.
   SA=/var/run/secrets/kubernetes.io/serviceaccount
   while :; do
     printf 'apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: factory8-viewer-token\n  namespace: factory8-sandboxes\nspec:\n  headers:\n    customRequestHeaders:\n      Authorization: "Bearer %s"\n' "$TOKEN" \
-      | curl -sS --fail --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
+      | curl -sS --fail -o /dev/null --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
           -H 'Content-Type: application/apply-patch+yaml' -XPATCH \
           'https://kubernetes.default.svc/apis/traefik.io/v1alpha1/namespaces/factory8-sandboxes/middlewares/factory8-viewer-token?fieldManager=factory8-viewer&force=true' \
           --data-binary @- || echo 'apply failed; retrying'
@@ -299,9 +299,10 @@ so nothing else in the entry reaches the pod.
   done
   ```
 
-  A failed call logs and retries on the next tick; the container never exits. Flux never sees the object
-  (it isn't in the Kustomization), so nothing prunes it but the namespace's deletion, and its own field
-  manager means no conflict with Flux's applies.
+  A successful call prints nothing — the apply response is the stored Middleware, token included, so
+  `-o /dev/null` discards it. A failed call logs and retries on the next tick; the container never exits.
+  Flux never sees the object (it isn't in the Kustomization), so nothing prunes it but the namespace's
+  deletion, and its own field manager means no conflict with Flux's applies.
 
 ### 7.5 `components/factory8-inbox/` (new)
 
