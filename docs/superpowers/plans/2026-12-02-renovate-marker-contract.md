@@ -159,9 +159,9 @@ Built test-first as one task: the script is the deliverable, the harness is its 
 - Consumes: Task 1's `bash scripts/check-renovate-markers.sh`.
 - Produces: CI job `renovate-markers` (repo-level, no `if:`), triggered on PR / push to master / weekly schedule, and on `renovate.json5`-only edits.
 
-- [ ] **Step 1: Add `'renovate.json5'` to both `paths:` lists**, immediately after `- 'scripts/**'`, in `pull_request` and `push` alike (spec §5.3 bullet 2).
+- [x] **Step 1: Add `'renovate.json5'` to both `paths:` lists**, immediately after `- 'scripts/**'`, in `pull_request` and `push` alike (spec §5.3 bullet 2).
 
-- [ ] **Step 2: Add the job** with a comment block in the house style of the two sibling jobs:
+- [x] **Step 2: Add the job** with a comment block in the house style of the two sibling jobs:
 
   ```yaml
     # Every "# renovate:" marker must be extracted by the regex custom manager in
@@ -181,9 +181,9 @@ Built test-first as one task: the script is the deliverable, the harness is its 
           run: nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'
   ```
 
-- [ ] **Step 3: Validate the YAML parses and the job is where it should be.** Run: `nix-shell shell.nix --run 'yq ".jobs | keys | .[]" .github/workflows/validate-apps.yaml'` (`yq-go` is in `shell.nix`) → the keys list `catalog-categories no-remote-bases detect-changes validate app-components version-lockstep renovate-markers e2e` in that order. Run: `nix-shell shell.nix --run 'REN=renovate.json5 yq "[.on.pull_request.paths, .on.push.paths] | map(contains([strenv(REN)]))" .github/workflows/validate-apps.yaml'` → `- true` twice. (Both forms were checked against yq v4.54: the expression carries no quotes, so it survives the `--run '…'` wrapper; `index("…")` does not.) A YAML file GitHub cannot parse shows up as a zero-job run on push (`CLAUDE.md`), so the PR's check list is the second proof.
+- [x] **Step 3: Validate the YAML parses and the job is where it should be.** Run: `nix-shell shell.nix --run 'yq ".jobs | keys | .[]" .github/workflows/validate-apps.yaml'` (`yq-go` is in `shell.nix`) → the keys list `catalog-categories no-remote-bases detect-changes validate app-components version-lockstep renovate-markers e2e` in that order. Run: `nix-shell shell.nix --run 'REN=renovate.json5 yq "[.on.pull_request.paths, .on.push.paths] | map(contains([strenv(REN)]))" .github/workflows/validate-apps.yaml'` → `- true` twice. (Both forms were checked against yq v4.54: the expression carries no quotes, so it survives the `--run '…'` wrapper; `index("…")` does not.) A YAML file GitHub cannot parse shows up as a zero-job run on push (`CLAUDE.md`), so the PR's check list is the second proof.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
   ```bash
   git add .github/workflows/validate-apps.yaml
   git commit -m "ci(validate-apps): run the renovate marker check on PRs, pushes and the weekly sweep (#394)"
