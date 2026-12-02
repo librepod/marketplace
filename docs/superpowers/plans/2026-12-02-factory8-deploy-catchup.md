@@ -138,7 +138,9 @@ ck "farm mounts" "$V"' | .spec.template.spec.containers[1].volumeMounts | map(.n
 ck "init container mounts farm only" "$V"' | .spec.template.spec.initContainers | map(.name + "=" + (.volumeMounts | map(.name) | join("+"))) | join(",")' 'farm-dir=farm'
 ck "viewer volumes" "$V"' | .spec.template.spec.volumes | map(.name + ":" + (if .persistentVolumeClaim then "pvc/" + .persistentVolumeClaim.claimName + "/ro=" + (.persistentVolumeClaim.readOnly // false | tostring) else (. | keys - ["name"] | join("+")) end)) | join(",")' 'farm:emptyDir,data:emptyDir,sessions:pvc/factory8-sessions/ro=true'
 yq "$V"' | .spec.template.spec.containers[1].args[0]' /tmp/f8.yaml > /tmp/f8-farm.sh
-grep -q 'cut -d/ -f3' /tmp/f8-farm.sh && grep -q '/api/v1/sync' /tmp/f8-farm.sh && ! grep -q '\${' /tmp/f8-farm.sh
+grep -q 'cut -d/ -f3' /tmp/f8-farm.sh || { echo 'FAIL farm loop lacks the step cut'; exit 1; }
+grep -q '/api/v1/sync' /tmp/f8-farm.sh || { echo 'FAIL farm loop lacks the sync call'; exit 1; }
+if grep -q '\${' /tmp/f8-farm.sh; then echo 'FAIL brace expansion in farm loop'; exit 1; fi
 d=/sessions/k3x9qa-build/projects/https_github_com_o_r/; [ "$(echo "$d" | cut -d/ -f3)" = k3x9qa-build ]
 ck "viewer ExternalSecret" 'select(.kind=="ExternalSecret" and .metadata.name=="factory8-viewer-settings") | .metadata.namespace + " " + .spec.target.name + " " + .spec.data[0].secretKey + "<-" + .spec.data[0].remoteRef.key + "/" + .spec.data[0].remoteRef.property' 'factory8-sandboxes factory8-viewer token<-apps/factory8/FACTORY8_VIEWER_TOKEN'
 grep -q '"ghcr.io/kenn-io/agentsview"' renovate.json5

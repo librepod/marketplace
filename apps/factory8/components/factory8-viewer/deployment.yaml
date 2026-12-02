@@ -1,0 +1,108 @@
+# The session viewer: agentsview over every step's session logs, in the data
+# plane because a pod mounts only its own namespace's PVCs and the sessions
+# volume is factory8-sandboxes'. agentsview requires a bearer token on every
+# request — Secret factory8-viewer, synced by externalsecret-viewer.yaml — so
+# a direct call at the Service, from a sandbox say, must carry it; the farm
+# sidecar sends it on each sync.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory8-viewer
+  namespace: factory8-sandboxes
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory8
+      app.kubernetes.io/component: viewer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory8
+        app.kubernetes.io/component: viewer
+    spec:
+      automountServiceAccountToken: false
+      # agentsview drops a projects folder missing at its start and never looks
+      # again, so it exists before.
+      initContainers:
+        - name: farm-dir
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          command: [mkdir, -p, /farm/.claude/projects]
+          volumeMounts:
+            - name: farm
+              mountPath: /farm
+      containers:
+        - name: viewer
+          image: ghcr.io/kenn-io/agentsview
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: viewer
+          env:
+            - name: AGENTSVIEW_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: factory8-viewer
+                  key: token
+          volumeMounts:
+            - name: sessions
+              mountPath: /sessions
+              readOnly: true
+            - name: farm
+              mountPath: /farm
+              readOnly: true
+            - name: data
+              mountPath: /data
+        # The link farm (upstream design M8 D2, D3): every 30 s, a link per
+        # step's project directory, named after its folder `<runId>-<stage>`,
+        # then a sync, since agentsview's watcher misses writes from the
+        # sandboxes' NFS clients. A link whose step folder was deleted by hand
+        # goes too. Shortcut: each sync stats every kept session file over NFS;
+        # call it less often when kept runs reach the thousands.
+        # Variables stay braceless (`$VAR`) on purpose: Flux's substitution
+        # rewrites every braced reference in the manifest.
+        - name: farm
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: factory8-viewer
+                  key: token
+          command: [sh, -c]
+          args:
+            - |
+              while :; do
+                for d in /sessions/*/projects/*/; do
+                  [ -d "$d" ] || continue
+                  step=$(echo "$d" | cut -d/ -f3)
+                  [ -L "/farm/.claude/projects/$step" ] || ln -s "$d" "/farm/.claude/projects/$step"
+                done
+                for l in /farm/.claude/projects/*; do [ -e "$l" ] || rm -f "$l"; done
+                wget -q -O /dev/null --header "Authorization: Bearer $TOKEN" --post-data '' http://127.0.0.1:8080/api/v1/sync || true
+                sleep 30
+              done
+          volumeMounts:
+            - name: sessions
+              mountPath: /sessions
+              readOnly: true
+            - name: farm
+              mountPath: /farm
+      volumes:
+        # Links to each step's project directory on the sessions volume, outside
+        # it, so agentsview watches one directory.
+        - name: farm
+          emptyDir: {}
+        # agentsview's index, rebuilt from the sessions volume at start.
+        - name: data
+          emptyDir: {}
+        # Every step's logs, read-only here: the viewer never writes them.
+        - name: sessions
+          persistentVolumeClaim:
+            claimName: factory8-sessions
+            readOnly: true

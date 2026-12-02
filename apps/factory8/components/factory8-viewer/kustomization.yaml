@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# The session viewer: agentsview, a third-party image this app bundles, so it
+# is a Component composed from base/kustomization.yaml. It sits in the data
+# plane (factory8-sandboxes) because it mounts that namespace's sessions PVC;
+# like every resource in this two-namespace app it carries the namespace
+# explicitly, and its generated ConfigMap gets its own from base's name-regex
+# patch (see the header comment there). No transformers here — one would hoist
+# to the composing kustomization — so both label pairs are hardcoded in
+# deployment.yaml and service.yaml.
+
+configMapGenerator:
+- name: viewer
+  envs:
+  - viewer.env
+
+resources:
+- externalsecret-viewer.yaml
+- deployment.yaml
+- service.yaml
