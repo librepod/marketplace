@@ -16,7 +16,7 @@ spec:
       serviceAccountName: factory8-worker
       containers:
         - name: worker
-          image: marketplace-worker:jnq44qy1r1549x3rwdy8srs90y4v66xi
+          image: marketplace-worker:6pv10r6665z8f168gx974x8xfzz57kcr
           imagePullPolicy: Never
           env:
             - name: TEMPORAL_ADDRESS
@@ -26,7 +26,7 @@ spec:
             - name: FACTORY8_REVIEW_MODEL
               value: glm-5.3
             - name: FACTORY8_IMAGES
-              value: '{"https://github.com/librepod/marketplace": "marketplace-sandbox:zbgnzpna9wmnjy4c79w4blvnzw3gwdii"}'
+              value: '{"https://github.com/librepod/marketplace": "marketplace-sandbox:vsy0h5p3zdh6fh2ysmgr0gr1n4j03pwx"}'
             - name: FACTORY8_PLUGIN
               value: https://github.com/factory8/factory8
             - name: FACTORY8_BANDS

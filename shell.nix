@@ -14,5 +14,6 @@ pkgs.mkShell {
     pkgs.iptables
     pkgs.jq
     pkgs.yq-go
+    pkgs.nodejs_24
   ];
 }
