@@ -1,0 +1,24 @@
+# The Collie inbox (components/factory8-inbox) at factory8-inbox.<base-domain>:
+# each run waiting on a question, as a text ask in Collie. Collie sends its
+# FACTORY8_INBOX_TOKEN as a bearer token, and that token is the only gate — no
+# SSO middlewares. websecure only, with no `web` entry: the token must never
+# cross plain HTTP, not even on a request that would only be redirected, so the
+# route exists on the TLS entry point alone and port 80 is never proxied to the
+# inbox. No `librepod.org/launch` annotation, even though this serves no browser
+# UI: the launch lookup reads IngressRoutes in factory8 alone — see
+# ingressroute-viewer.yaml.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: factory8-inbox
+  namespace: factory8-sandboxes
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`factory8-inbox.${BASE_DOMAIN:=libre.pod}`)
+      priority: 1
+      services:
+        - name: factory8-inbox
+          port: 80

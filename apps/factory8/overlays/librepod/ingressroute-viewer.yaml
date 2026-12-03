@@ -1,0 +1,44 @@
+# The session viewer (components/factory8-viewer) at
+# factory8-sessions.<base-domain>, behind the cluster's SSO. The middleware
+# order is load-bearing:
+#   oauth2-errors turns a 401/403 from what follows it into the redirect to
+#     sign-in. Listed after the forward-auth, it would never see that 401 and
+#     a signed-out visitor would get a bare 401 instead.
+#   oauth2-forwardauth is the sign-in gate itself.
+#   factory8-viewer-token comes last: only a request SSO let through gets the
+#     `Authorization: Bearer <token>` header, the token agentsview demands on
+#     every request, so a signed-in user never sees its token form — while a
+#     direct call at the Service, from a sandbox say, still needs it.
+# That Middleware is not in the Kustomization: the viewer's `middleware`
+# sidecar (components/factory8-viewer/deployment.yaml) server-side-applies it
+# into `factory8-sandboxes` every 30 s, so the reference below carries no
+# namespace (the route's own), and Traefik skips this router until the
+# Middleware exists.
+# No `librepod.org/launch` annotation, here or on the inbox route: the
+# marketplace's launch lookup reads IngressRoutes in the app's own namespace,
+# factory8, only — there temporal-web (ingressroute.yaml) — so an annotation
+# here would change nothing. And `"false"`, the opt-out for a route that serves
+# no browser UI, must not go on a route the lookup does read: it removes the
+# whole app's launch tile, the Temporal UI's included.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: factory8-viewer
+  namespace: factory8-sandboxes
+spec:
+  entryPoints:
+    - web
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`factory8-sessions.${BASE_DOMAIN:=libre.pod}`)
+      priority: 1
+      middlewares:
+        - name: oauth2-errors
+          namespace: oauth2-proxy
+        - name: oauth2-forwardauth
+          namespace: oauth2-proxy
+        - name: factory8-viewer-token
+      services:
+        - name: factory8-viewer
+          port: 80
