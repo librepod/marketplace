@@ -55,7 +55,7 @@ V='select(.kind=="Deployment" and .metadata.name=="factory8-viewer")'
 I='select(.kind=="Deployment" and .metadata.name=="factory8-inbox")'
 ```
 
-Filters are shell-single-quoted with yq's strings in double quotes (yq takes no single-quoted strings, and has no `startswith`/`index`/`add`); the selectors `$V`/`$I` are spliced in double quotes. Every `ok` is printed; the first `FAIL` names what was got versus wanted. Negative assertions are written `if grep -q …; then echo 'FAIL …'; exit 1; fi`, never `! grep …`: under `set -e` an inverted command never triggers errexit, so a `!` line cannot fail a script it does not end.
+Filters are shell-single-quoted with yq's strings in double quotes (yq takes no single-quoted strings, and has no `startswith`/`index`/`add`); the selectors `$V`/`$I` are spliced in double quotes. Every `ok` is printed; the first `FAIL` names what was got versus wanted. Negative assertions are written `if grep -q …; then echo 'FAIL …'; exit 1; fi`, never `! grep …`: under `set -e` an inverted command never triggers errexit, so a `!` line cannot fail a script it does not end. Order-dependent lists are compared after `LC_ALL=C sort`: kustomize's default sort is by kind, then namespace/name, not `resources:` order.
 
 ## Review Focus
 
@@ -291,7 +291,7 @@ ck "viewer route has no launch annotation" "$R"' | .metadata.annotations["librep
 R='select(.kind=="IngressRoute" and .metadata.name=="factory8-inbox")'
 ck "inbox route" "$R"' | .metadata.namespace + " " + (.spec.entryPoints | join(",")) + " " + .spec.routes[0].match + " p=" + (.spec.routes[0].priority | tostring) + " mw=" + ((.spec.routes[0].middlewares // []) | length | tostring) + " svc=" + .spec.routes[0].services[0].name + ":" + (.spec.routes[0].services[0].port | tostring)' 'factory8-sandboxes websecure Host(`factory8-inbox.${BASE_DOMAIN:=libre.pod}`) p=1 mw=0 svc=factory8-inbox:80'
 ck "inbox route has no launch annotation" "$R"' | .metadata.annotations["librepod.org/launch"] // "none"' 'none'
-[ "$(yq 'select(.kind=="IngressRoute") | .metadata.namespace + "/" + .metadata.name' /tmp/f8.yaml | grep -v '^---$' | paste -sd,)" = 'factory8/temporal-web,factory8-sandboxes/factory8-viewer,factory8-sandboxes/factory8-inbox' ]
+[ "$(yq 'select(.kind=="IngressRoute") | .metadata.namespace + "/" + .metadata.name' /tmp/f8.yaml | grep -v '^---$' | LC_ALL=C sort | paste -sd,)" = 'factory8-sandboxes/factory8-inbox,factory8-sandboxes/factory8-viewer,factory8/temporal-web' ]
 ```
 
 - [ ] **Step 2: Run it** — Expected: FAIL on the first assertion.
