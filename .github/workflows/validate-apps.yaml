@@ -12,6 +12,8 @@ on:
       - 'infrastructure/system-apps/**'
       - 'scripts/**'
       - 'renovate.json5'
+      - 'shell.nix'
+      - '.github/workflows/validate-apps.yaml'
   # Direct pushes to master also run the repo-level jobs (version-lockstep in
   # particular): PRs are the usual gate, but the publish workflows fire on push
   # too, so the invariants must not be PR-only.
@@ -26,6 +28,8 @@ on:
       - 'infrastructure/system-apps/**'
       - 'scripts/**'
       - 'renovate.json5'
+      - 'shell.nix'
+      - '.github/workflows/validate-apps.yaml'
   # Weekly sweep of the repo-level jobs: a forgotten rollout PR leaves the pin
   # drift stale without any commit touching the watched paths, so only a
   # scheduled run can fail it (check-version-lockstep.sh grace period).
