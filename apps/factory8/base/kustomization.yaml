@@ -32,6 +32,7 @@ components:
 - ../components/temporal
 - ../components/factory8-sandboxes
 - ../components/factory8-viewer
+- ../components/factory8-inbox
 
 patches:
 # configMapGenerator output has no namespace field — pin the worker's and
@@ -56,6 +57,13 @@ patches:
 - target:
     kind: ConfigMap
     name: viewer.*
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: factory8-sandboxes
+- target:
+    kind: ConfigMap
+    name: inbox.*
   patch: |-
     - op: add
       path: /metadata/namespace

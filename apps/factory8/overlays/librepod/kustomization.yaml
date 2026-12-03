@@ -16,6 +16,8 @@ images:
 # to spec.version in metadata.yaml in the same commit.
 - name: ghcr.io/factory8/worker
   newTag: "0.1.0"
+- name: ghcr.io/factory8/inbox
+  newTag: "0.2.0"
 - name: postgres
   newTag: "17-alpine"
 # agentsview (the session viewer) is a contract with its farm sidecar — the

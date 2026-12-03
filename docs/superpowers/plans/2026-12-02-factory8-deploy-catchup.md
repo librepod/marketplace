@@ -259,7 +259,7 @@ ck "inbox mounts" "$I"' | .spec.template.spec.containers | map(.name + "=" + (.v
 ck "inbox sessions volume" "$I"' | .spec.template.spec.volumes | map(.name + ":pvc/" + .persistentVolumeClaim.claimName + "/ro=" + (.persistentVolumeClaim.readOnly // false | tostring)) | join(",")' 'sessions:pvc/factory8-sessions/ro=true'
 ck "no literal env values in the inbox pod" "$I"' | .spec.template.spec.containers | map(.env // [] | map(select(.value != null)) | length) | join(",")' '0'
 ck "inbox ExternalSecret" 'select(.kind=="ExternalSecret" and .metadata.name=="factory8-inbox-settings") | .metadata.namespace + " " + .spec.target.name + " " + .spec.target.creationPolicy + " " + .spec.target.deletionPolicy + " " + .spec.data[0].secretKey + "<-" + .spec.data[0].remoteRef.key + "/" + .spec.data[0].remoteRef.property' 'factory8-sandboxes factory8-inbox Owner Retain token<-apps/collie/FACTORY8_INBOX_TOKEN'
-[ "$(grep -o '\${[^}]*}' /tmp/f8.yaml | sort -u | paste -sd,)" = '${BASE_DOMAIN},${BASE_DOMAIN:=libre.pod}' ]
+[ "$(grep -o '\${[^}]*}' /tmp/f8.yaml | LC_ALL=C sort -u | paste -sd,)" = '${BASE_DOMAIN:=libre.pod},${BASE_DOMAIN}' ]
 ```
 
 - [ ] **Step 2: Run it** — Expected: FAIL on the first assertion (no `factory8-inbox` Deployment).
