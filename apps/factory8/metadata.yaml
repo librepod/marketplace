@@ -147,7 +147,9 @@ spec:
         # Not `wait: true`: that health-checks every object, the inbox and its
         # ExternalSecret included, which stay unready until the user adds
         # Collie's token — an optional piece must not fail the whole app. Flux
-        # ignores healthChecks under wait: true. Add new core workloads here.
+        # ignores healthChecks under wait: true. The settings Secrets, the CA, the SSO
+        # client and the sessions PVC are covered by the workloads that mount them.
+        # Add new core workloads here.
         wait: false
         healthChecks:
           - apiVersion: apps/v1
@@ -165,6 +167,12 @@ spec:
           - apiVersion: apps/v1
             kind: Deployment
             name: factory8-viewer
+            namespace: factory8-sandboxes
+          # No core workload consumes the sandbox Secret (the worker's sandbox
+          # pods do, at run time), so nothing above would catch a broken sync.
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            name: factory8-sandbox-settings
             namespace: factory8-sandboxes
         postBuild:
           substitute:

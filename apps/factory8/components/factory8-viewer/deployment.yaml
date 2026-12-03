@@ -100,7 +100,9 @@ spec:
                 for d in /sessions/*/projects/*/; do
                   [ -d "$d" ] || continue
                   link=/farm/.claude/projects/$(echo "$d" | cut -d/ -f3)
-                  [ -L "$link" ] && [ "$(readlink "$link")" != "$d" ] && link=$link-$(basename "$d")
+                  alt=$link-$(basename "$d")
+                  [ -L "$alt" ] && continue
+                  [ -L "$link" ] && [ "$(readlink "$link")" != "$d" ] && link=$alt
                   [ -L "$link" ] || ln -s "$d" "$link"
                 done
                 for l in /farm/.claude/projects/*; do [ -e "$l" ] || rm -f "$l"; done

@@ -57,8 +57,9 @@ The inbox answers only to Collie's `FACTORY8_INBOX_TOKEN`, so it needs the colli
 
 Keep the variable in Collie's settings: it is the copy the inbox reads. Until it exists the inbox pod
 waits, while everything else runs and the app reports Ready (only the core workloads are health-checked).
-To revoke the token, delete the variable: the inbox's Secret goes with it and the inbox fails closed on its
-next start (`kubectl -n factory8-sandboxes rollout restart deploy/factory8-inbox` to force it).
+To revoke the token, replace it: put a new value in the variable. Within 5 minutes the inbox's Secret
+follows and the reloader restarts the inbox, so the old token stops working. Deleting the variable does
+not revoke it: the inbox keeps its last copy.
 
 ## Image tags
 
