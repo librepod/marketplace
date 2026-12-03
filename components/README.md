@@ -17,8 +17,11 @@ descriptor (version, `group`, `kind: patch | resource`, `settings`, `values`).
 - **No namespaces, fixed names.** Resources omit `namespace:` and use fixed names
   (`tailscale-state`, `gluetun-settings`); the app namespace isolates them.
 - **Version = native version.** `spec.version` equals the `images:` tag in
-  `kustomization.yaml` (Renovate bumps both). Image-less components hand-bump a
-  semver. A manifest-only change re-pushes the same tag.
+  `kustomization.yaml` (Renovate bumps both; the `# renovate:` marker sits directly
+  above `spec.version`, other hints above it — see the librepod-app skill's
+  "Renovate marker" convention; `scripts/check-renovate-markers.sh` checks it).
+  Image-less components hand-bump a semver. A manifest-only change re-pushes the
+  same tag.
 - **Defaults on every variable.** Write `${VAR:=default}`; strict substitution
   must never fail a build. `INSTANCE_NAME` is always supplied by the installer.
   Reserved names: `BASE_DOMAIN`, `DEVICE_IP`, `INSTANCE_NAME`.

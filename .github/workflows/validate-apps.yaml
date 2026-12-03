@@ -11,6 +11,7 @@ on:
       - 'components/**'
       - 'infrastructure/system-apps/**'
       - 'scripts/**'
+      - 'renovate.json5'
   # Direct pushes to master also run the repo-level jobs (version-lockstep in
   # particular): PRs are the usual gate, but the publish workflows fire on push
   # too, so the invariants must not be PR-only.
@@ -24,6 +25,7 @@ on:
       - 'components/**'
       - 'infrastructure/system-apps/**'
       - 'scripts/**'
+      - 'renovate.json5'
   # Weekly sweep of the repo-level jobs: a forgotten rollout PR leaves the pin
   # drift stale without any commit touching the watched paths, so only a
   # scheduled run can fail it (check-version-lockstep.sh grace period).
@@ -149,6 +151,23 @@ jobs:
           nix_path: nixpkgs=channel:nixos-26.05
       - name: Check version pin lockstep
         run: nix-shell shell.nix --run 'bash scripts/check-version-lockstep.sh'
+
+  # Every "# renovate:" marker must be extracted by the regex custom manager in
+  # renovate.json5. A marker Renovate cannot see (#394: a "# serge:" line between
+  # the marker and version:, fixed by #409) silently degrades the bump to
+  # image-only — the catalog keeps advertising the old spec.version. The check
+  # reads the live regex and file patterns, so it also goes red on a regex edit
+  # that stops matching, or a pattern edit that drops a metadata/component file
+  # (hence renovate.json5 in the paths: filters above).
+  renovate-markers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-26.05
+      - name: Check Renovate markers are extracted
+        run: nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'
 
   e2e:
     needs: detect-changes
