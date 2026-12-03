@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test harness for scripts/check-renovate-markers.sh. Run from the repo root:
 #   nix-shell shell.nix --run 'bash scripts/test-check-renovate-markers.sh'
-# Needs node on PATH.
+# Needs node and git on PATH.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +17,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 new_tree() {
   T="$TMP/tree"; rm -rf "$T"
   mkdir -p "$T/scripts"
+  git -C "$T" init -q   # the scan set comes from git ls-files (tracked + untracked, not ignored)
   cp "$REPO_ROOT/scripts/check-renovate-markers.sh" "$T/scripts/"
   cat > "$T/renovate.json5" <<'EOF'
 {
@@ -119,7 +120,8 @@ near_miss_fails() {
 near_miss_variants() {  # spacing and case the real matchString (no i flag) cannot see either
   new_tree
   for v in '# renovate : datasource=docker depName=a/b' '# renovate:depName=a/b' '# Renovate: datasource=docker depName=a/b' \
-           '#renovate: datasource=docker depName=a/b' '# renovate:  datasource=docker depName=a/b'; do
+           '#renovate: datasource=docker depName=a/b' '# renovate:  datasource=docker depName=a/b' \
+           '# renovate datasource=docker depName=a/b'; do
     mkf apps/near-miss/metadata.yaml "$v" 'version: "1.0.0"'
     expect_fail "near_miss_variant[$v]" "apps/near-miss/metadata.yaml: line 2: marker-like comment Renovate will not see"
   done
@@ -170,6 +172,48 @@ second_matchstring_extracts() {  # spec §8: all matchStrings run and the matche
 }
 exotic_whitespace_fails() {
   new_tree; expect_fail exotic_ws "apps/exotic-ws/metadata.yaml: line 2: .*whitespace Renovate's regex engine does not recognize"
+}
+exotic_ws_in_comment_text_passes() {  # RE2's [^\n]* eats any character; only the \s runs are ASCII-only
+  new_tree
+  { echo "spec:"; echo "  # renovate: datasource=docker depName=a/one"
+    node -e 'process.stdout.write("  # serge: note\u00a0with nbsp\n")'; echo '  version: "1.0.0"'; } > "$T/apps/between/metadata.yaml"
+  expect_pass exotic_ws_comment apps/between/metadata.yaml
+}
+explicit_path_renovate_ignores_fails() {  # an overlay / out-of-scope file is never read by the regex manager: no false green
+  new_tree
+  for p in apps/adjacent/overlays/zz.yaml docs/apps/x/metadata.yaml; do
+    mkf "$p" '# renovate: datasource=docker depName=a/one' 'version: "1.0.0"'
+    run "$p"
+    [ "$RC" -eq 1 ] || fail "renovate_ignores[$p]: expected exit 1, got $RC ($(cat "$TMP/out"))"
+    grep -q "$p: Renovate does not read this file" "$TMP/err" || fail "renovate_ignores[$p]: $(cat "$TMP/err")"
+  done
+}
+scan_skips_out_of_scope_and_ignored() {  # packageRules disables non-apps/components; gitignored scratch is not Renovate's
+  clean_tree
+  mkf docs/apps/x/metadata.yaml '# renovate: datasource=docker depName=a/one' 'displayName: "X"'
+  mkf apps/scratch/metadata.yaml '# renovate: datasource=docker depName=a/one' 'displayName: "X"'
+  echo 'apps/scratch/' > "$T/.gitignore"
+  run
+  [ "$RC" -eq 0 ] || fail "out_of_scope: expected exit 0, got $RC ($(cat "$TMP/err"))"
+  grep -q "^$SUMMARY\$" "$TMP/out" || fail "out_of_scope: summary mismatch: $(cat "$TMP/out")"
+}
+crlf_and_ws_lines_skip_to_syntax_cause() {  # whitespace-only / CRLF lines are what \s+ skips: blame the marker, not them
+  new_tree
+  printf 'spec:\r\n  # renovate: datasource=docker\r\n   \r\n  # serge: x\r\n  version: "1.0.0"\r\n' > "$T/apps/malformed/metadata.yaml"
+  run apps/malformed/metadata.yaml
+  [ "$RC" -eq 1 ] || fail "crlf: expected exit 1, got $RC"
+  grep -q "marker's own syntax" "$TMP/err" || fail "crlf: $(cat "$TMP/err")"
+}
+crlf_valid_marker_passes() {
+  new_tree
+  printf 'spec:\r\n  # renovate: datasource=docker depName=a/one\r\n  # serge: x\r\n  version: "1.0.0"\r\n' > "$T/apps/adjacent/metadata.yaml"
+  expect_pass crlf_valid apps/adjacent/metadata.yaml
+}
+config_single_quoted_escapes_pass() {  # JSON5 '…\'…"…' is valid; Renovate accepts it, so must this check
+  new_tree
+  cfg_sub '      "# renovate: datasource=' "      '# never \\'matches\\' \"here\"',
+      \"# renovate: datasource="
+  expect_pass single_quoted apps/adjacent/metadata.yaml
 }
 prose_passes() { new_tree; expect_pass prose apps/prose/metadata.yaml; }
 two_markers_names_only_broken() {  # explicit file: "exactly one error" needs the fixture alone
@@ -272,7 +316,9 @@ for t in clean_tree_passes key_between_fails no_version_fails \
          explicit_path_from_subdir explicit_missing_file_fails \
          stacked_fails_on_second_line_only malformed_marker_names_its_own_syntax \
          two_valid_markers_pass second_matchstring_extracts \
-         exotic_whitespace_fails prose_passes \
+         exotic_whitespace_fails exotic_ws_in_comment_text_passes prose_passes \
+         explicit_path_renovate_ignores_fails scan_skips_out_of_scope_and_ignored \
+         crlf_and_ws_lines_skip_to_syntax_cause crlf_valid_marker_passes config_single_quoted_escapes_pass \
          two_markers_names_only_broken unmarked_passes component_passes \
          config_regression_pre409_regex patterns_narrowed_fails \
          config_without_regex_manager_fails config_with_two_regex_managers_fails \
