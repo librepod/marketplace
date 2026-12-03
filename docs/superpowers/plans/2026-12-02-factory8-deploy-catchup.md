@@ -341,10 +341,13 @@ mk "description names both hosts" '[.spec.description | test("factory8-sessions\
 K=apps/factory8/overlays/librepod/kustomization.yaml
 mk "worker tag follows spec.version" '.images[] | select(.name=="ghcr.io/factory8/worker") | .newTag' '0.2.0' "$K"
 mk "inbox tag follows spec.version" '.images[] | select(.name=="ghcr.io/factory8/inbox") | .newTag' '0.2.0' "$K"
-! grep -q 'TODO(registry)' "$K" && grep -q 'spec.version' "$K" && grep -q '#349 gap 1' "$K"
+if grep -q 'TODO(registry)' "$K"; then echo 'FAIL overlay comment: TODO(registry) still present'; exit 1; fi
+grep -q 'spec.version' "$K" || { echo "FAIL overlay comment: does not name spec.version"; exit 1; }
+grep -q '#349 gap 1' "$K" || { echo "FAIL overlay comment: does not name #349 gap 1"; exit 1; }
 D=apps/factory8/base/deployment.yaml
 [ "$(yq '[.spec.template.spec.containers[0].env[] | select(.name=="FACTORY8_BANDS" or .name=="FACTORY8_PLUGIN") | .name + "=" + (.valueFrom.secretKeyRef.optional | tostring)] | join(",")' "$D")" = 'FACTORY8_BANDS=true,FACTORY8_PLUGIN=true' ]
-[ "$(yq '.spec.replicas' "$D")" = 1 ] && ! grep -q 'as custom variables' "$D"
+[ "$(yq '.spec.replicas' "$D")" = 1 ] || { echo "FAIL worker replicas"; exit 1; }
+if grep -q 'as custom variables' "$D"; then echo 'FAIL worker comment: still says "as custom variables"'; exit 1; fi
 ```
 
 - [ ] **Step 2: Run it** — Expected: FAIL on `version` (`got [0.1.0]`).

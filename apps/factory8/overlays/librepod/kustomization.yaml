@@ -16,11 +16,12 @@ resources:
 - externalsecret-ca.yaml
 
 images:
-# TODO(registry): placeholder until Factory8's CI publishes the Nix-built images
-# (issue #349 gap 1). When the upstream repo starts pushing, keep this tag equal
-# to spec.version in metadata.yaml in the same commit.
+# factory8's own images — the worker and inbox below, and the sandbox image in
+# the FACTORY8_IMAGES default (metadata.yaml) — are tagged with spec.version in
+# metadata.yaml: move them together. Until Factory8's CI publishes the Nix-built
+# images (issue #349 gap 1) these tags are placeholders.
 - name: ghcr.io/factory8/worker
-  newTag: "0.1.0"
+  newTag: "0.2.0"
 - name: ghcr.io/factory8/inbox
   newTag: "0.2.0"
 - name: postgres

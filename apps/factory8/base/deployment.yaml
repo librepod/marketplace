@@ -42,10 +42,9 @@ spec:
                 secretKeyRef:
                   name: factory8-settings
                   key: FACTORY8_REVIEW_MODEL
-            # The ship flow's settings (FACTORY8_BANDS JSON, FACTORY8_PLUGIN URL) are not
-            # settings items; users add them as custom variables, which land in
-            # the same Secret. Optional: absent on installs that never ship —
-            # the basic issue→PR flow needs neither.
+            # The ship flow's settings are settings items (metadata.yaml). Still
+            # optional: a cleared answer is an absent key, and the basic issue→PR
+            # flow needs neither.
             - name: FACTORY8_BANDS
               valueFrom:
                 secretKeyRef:

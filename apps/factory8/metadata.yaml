@@ -7,14 +7,16 @@ spec:
   description: >-
     Self-hosted AI software factory: Temporal workflows drive agent CLIs inside
     Kata microVM sandboxes to turn GitHub issues into draft PRs. The Temporal
-    Web UI is served at temporal.<base-domain> (SSO). The f8 CLI (from the
+    Web UI is served at temporal.<base-domain> (SSO), the session viewer at
+    factory8-sessions.<base-domain> (SSO) and the Collie inbox at
+    factory8-inbox.<base-domain> (Collie's token only). The f8 CLI (from the
     Factory8 repo) reaches Temporal at temporal-frontend.factory8.svc.cluster.local:7233
     over Tailscale, or via `kubectl -n factory8 port-forward svc/temporal-frontend 7233`.
   icon: "https://avatars.githubusercontent.com/u/345433894?v=4&s=200"
   category: "Development"
   website: "https://github.com/factory8/factory8"
 
-  version: "0.1.0"
+  version: "0.2.0"
 
   source:
     type: oci-kustomize
@@ -25,8 +27,10 @@ spec:
   # it must NOT envFrom the settings Secret wholesale, or the sandbox GH_TOKEN would
   # land in the worker's environment (upstream design: the worker holds no GitHub
   # token). Custom variables therefore only reach the worker when the worker
-  # references them explicitly — today: FACTORY8_BANDS, FACTORY8_PLUGIN (the ship flow's
-  # settings, added as free-form custom variables).
+  # references them explicitly. The ship flow's settings (FACTORY8_BANDS,
+  # FACTORY8_PLUGIN) are items below, referenced by name like the others. The
+  # viewer token (FACTORY8_VIEWER_TOKEN) is read by the viewer's ExternalSecret
+  # (components/factory8-viewer), not by the worker.
   settings:
     allowCustom: true
     items:
@@ -54,7 +58,7 @@ spec:
         label: "Sandbox images"
         description: "JSON map of repository URL → sandbox image. Each repo the factory works on needs an entry pointing at its Kata sandbox image."
         type: string
-        default: '{"https://github.com/factory8/factory8": "ghcr.io/factory8/sandbox:0.1.0"}'
+        default: '{"https://github.com/factory8/factory8": "ghcr.io/factory8/sandbox:0.2.0"}'
         required: true
       - name: FACTORY8_MODEL
         label: "Author model"
@@ -62,8 +66,24 @@ spec:
         default: "glm-5.3"
       - name: FACTORY8_REVIEW_MODEL
         label: "Reviewer model"
-        description: "LiteLLM model name the reviewer agents use (must differ from the author model)."
+        description: "LiteLLM model name the reviewer agents use."
         default: "glm-5.3-flash"
+      - name: FACTORY8_PLUGIN
+        label: "Plugin repository"
+        description: "Repository of the plugin whose skills the ship flow's steps load. The commit is pinned in the worker image."
+        type: string
+        default: "https://github.com/factory8/factory8"
+      - name: FACTORY8_BANDS
+        label: "Ship-flow bands"
+        description: "Model and effort per ship-flow band. Each band needs a model; keep them in step with the model settings above. The implement ladder is a list — the first entry is the first attempt."
+        type: text
+        default: '{"design": {"model": "glm-5.3", "effort": "high"}, "acceptance": {"model": "glm-5.3", "effort": "high"}, "implement": [{"model": "glm-5.3", "effort": "medium"}, {"model": "glm-5.3", "effort": "high"}], "review": {"model": "glm-5.3", "effort": "high"}, "diagnose": {"model": "glm-5.3", "effort": "high"}, "finish": {"model": "glm-5.3-flash"}}'
+      - name: FACTORY8_VIEWER_TOKEN
+        label: "Session viewer token"
+        description: "Bearer token the session viewer requires after SSO. Generated once per install; Traefik adds it for signed-in users."
+        sensitive: true
+        generate:
+          length: 64
 
   dependencies:
     required:
@@ -73,17 +93,25 @@ spec:
         description: "nfs-client (provided by nfs-provisioner app)"
       - kind: SSOProvider
         description: "Casdoor SSO (provided by casdoor-sso-controller)"
+      - kind: AuthProxy
+        description: "oauth2-proxy (provided by oauth2-proxy app) — signs users into the session viewer at factory8-sessions.<base-domain>"
       # Soft dependencies, deliberately NOT dependsOn gates (same reasoning as
       # firefly-iii-data-importer): the marketplace has no app→app install-order
       # mechanism, and hard-gating on marketplace-kata-containers /
-      # marketplace-litellm would wedge this Kustomization in "installing"
-      # forever on a cluster without them. The control plane (Postgres, Temporal,
-      # UI, worker) comes up healthy without either; only runtime sandboxes need
-      # them:
+      # marketplace-litellm / marketplace-collie would wedge this Kustomization
+      # in "installing" forever on a cluster without them. kata and litellm are
+      # not gates because only runtime sandboxes need them: no workload here
+      # waits on either. collie is not a gate even though one workload does
+      # wait on it — the inbox is the one piece that waits for Collie's token:
+      # until Collie's settings hold FACTORY8_INBOX_TOKEN the inbox does not
+      # start, and this Kustomization reports not Ready until the user adds it
+      # (README.md has the procedure), while everything else runs.
       - kind: RuntimeClass
         description: "kata RuntimeClass (provided by kata-containers app) — required for sandboxes at run time, needs a node with /dev/kvm"
       - kind: LLMGateway
         description: "LiteLLM (provided by litellm app) — the model gateway the sandboxes call, unless ANTHROPIC_BASE_URL points elsewhere"
+      - kind: Collie
+        description: "Collie (provided by collie app) — the inbox at factory8-inbox.<base-domain> answers only to Collie's FACTORY8_INBOX_TOKEN custom variable; add it to Collie's settings and the inbox starts"
 
   templates:
     source: |
@@ -114,6 +142,7 @@ spec:
           - name: traefik
           - name: storage
           - name: casdoor-sso-controller
+          - name: oauth2-proxy
         force: true
         interval: 1h
         retryInterval: 2m
