@@ -16,7 +16,6 @@ configMapGenerator:
   - viewer.env
 
 resources:
-- externalsecret-viewer.yaml
 - deployment.yaml
 - service.yaml
-- rbac.yaml
+- networkpolicy.yaml

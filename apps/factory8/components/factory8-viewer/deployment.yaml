@@ -1,10 +1,10 @@
 # The session viewer: agentsview over every step's session logs, in the data
 # plane because a pod mounts only its own namespace's PVCs and the sessions
-# volume is factory8-sandboxes'. agentsview requires a bearer token on every
-# request — Secret factory8-viewer, synced by externalsecret-viewer.yaml — so
-# a direct call at the Service, from a sandbox say, must carry it; the farm
-# sidecar sends it on each sync, and for a signed-in user the middleware
-# sidecar keeps Traefik able to add it (see that container).
+# volume is factory8-sandboxes'. SSO (the overlay's route) is its only login:
+# agentsview's own bearer token is off, so nothing secret has to sit in a
+# Traefik Middleware. That is safe only because networkpolicy.yaml admits
+# Traefik alone, so a sandbox cannot call the Service directly (the reason
+# upstream keeps the token, M8 design D4).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,11 +22,10 @@ spec:
         app.kubernetes.io/name: factory8
         app.kubernetes.io/component: viewer
     spec:
-      # The renderer's ServiceAccount (rbac.yaml). The pod-level flag only
-      # stops the automatic mount: the token reaches the middleware container
-      # alone, through its projected volume.
-      serviceAccountName: factory8-viewer-middleware
       automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # agentsview drops a projects folder missing at its start and never looks
       # again, so it exists before.
       initContainers:
@@ -34,6 +33,10 @@ spec:
           image: busybox
           imagePullPolicy: IfNotPresent
           command: [mkdir, -p, /farm/.claude/projects]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           volumeMounts:
             - name: farm
               mountPath: /farm
@@ -41,18 +44,33 @@ spec:
         - name: viewer
           image: ghcr.io/kenn-io/agentsview
           imagePullPolicy: IfNotPresent
+          # An unauthenticated non-loopback bind is allowed only through the
+          # --host flag (AGENTSVIEW_HOST refuses it), and --public-url makes the
+          # proxied Host trusted: without it every API call through Traefik is
+          # 403 (checked against 0.47.0).
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --public-url
+            - https://factory8-sessions.${BASE_DOMAIN:=libre.pod}
           ports:
             - name: http
               containerPort: 8080
           envFrom:
             - configMapRef:
                 name: viewer
-          env:
-            - name: AGENTSVIEW_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: factory8-viewer
-                  key: token
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
           volumeMounts:
             - name: sessions
               mountPath: /sessions
@@ -63,78 +81,48 @@ spec:
             - name: data
               mountPath: /data
         # The link farm (upstream design M8 D2, D3): every 30 s, a link per
-        # step's project directory, named after its folder `<runId>-<stage>`,
-        # then a sync, since agentsview's watcher misses writes from the
-        # sandboxes' NFS clients. A link whose step folder was deleted by hand
-        # goes too. Shortcut: each sync stats every kept session file over NFS;
-        # call it less often when kept runs reach the thousands.
+        # step's project directory, named after its folder `<runId>-<stage>`
+        # (a step's further project directories get `-<project>` appended), then
+        # a sync, since agentsview's watcher misses writes from the sandboxes'
+        # NFS clients. The sync needs an Origin header: agentsview refuses a
+        # POST without one. A link whose step folder was deleted by hand goes
+        # too. shortcut: each sync stats every kept session file over NFS; call
+        # it less often when kept runs reach the thousands.
         # Variables stay braceless (`$VAR`) on purpose: Flux's substitution
         # rewrites every braced reference in the manifest.
         - name: farm
           image: busybox
           imagePullPolicy: IfNotPresent
-          env:
-            - name: TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: factory8-viewer
-                  key: token
           command: [sh, -c]
           args:
             - |
               while :; do
                 for d in /sessions/*/projects/*/; do
                   [ -d "$d" ] || continue
-                  step=$(echo "$d" | cut -d/ -f3)
-                  [ -L "/farm/.claude/projects/$step" ] || ln -s "$d" "/farm/.claude/projects/$step"
+                  link=/farm/.claude/projects/$(echo "$d" | cut -d/ -f3)
+                  [ -L "$link" ] && [ "$(readlink "$link")" != "$d" ] && link=$link-$(basename "$d")
+                  [ -L "$link" ] || ln -s "$d" "$link"
                 done
                 for l in /farm/.claude/projects/*; do [ -e "$l" ] || rm -f "$l"; done
-                wget -q -O /dev/null --header "Authorization: Bearer $TOKEN" --post-data '' http://127.0.0.1:8080/api/v1/sync || true
+                wget -q -O /dev/null --header 'Origin: http://127.0.0.1:8080' --post-data '' http://127.0.0.1:8080/api/v1/sync || true
                 sleep 30
               done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
           volumeMounts:
             - name: sessions
               mountPath: /sessions
               readOnly: true
             - name: farm
               mountPath: /farm
-        # The token renderer. Traefik adds the header after SSO so a signed-in
-        # user never sees a token form, while a direct call at the Service —
-        # from a sandbox — still needs the token. That puts the token inside
-        # a Middleware, a non-Secret resource: ESO syncs Secrets only and Flux
-        # substitution must not carry settings, so every 30 s this sidecar
-        # server-side-applies it from the Secret. A successful apply prints
-        # nothing: the API answers with the stored Middleware — token
-        # included — and `-o /dev/null` discards that body. A failed apply
-        # logs `apply failed; retrying` and retries next tick; the container
-        # never exits. Flux never sees the Middleware (it is not in the
-        # Kustomization), and its own field manager means no conflict with
-        # Flux's applies.
-        - name: middleware
-          image: curlimages/curl
-          imagePullPolicy: IfNotPresent
-          env:
-            - name: TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: factory8-viewer
-                  key: token
-          command: [sh, -c]
-          args:
-            - |
-              SA=/var/run/secrets/kubernetes.io/serviceaccount
-              while :; do
-                printf 'apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: factory8-viewer-token\n  namespace: factory8-sandboxes\nspec:\n  headers:\n    customRequestHeaders:\n      Authorization: "Bearer %s"\n' "$TOKEN" \
-                  | curl -sS --fail -o /dev/null --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
-                      -H 'Content-Type: application/apply-patch+yaml' -XPATCH \
-                      'https://kubernetes.default.svc/apis/traefik.io/v1alpha1/namespaces/factory8-sandboxes/middlewares/factory8-viewer-token?fieldManager=factory8-viewer&force=true' \
-                      --data-binary @- || echo 'apply failed; retrying'
-                sleep 30
-              done
-          volumeMounts:
-            - name: middleware-token
-              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
-              readOnly: true
       volumes:
         # Links to each step's project directory on the sessions volume, outside
         # it, so agentsview watches one directory.
@@ -148,22 +136,3 @@ spec:
           persistentVolumeClaim:
             claimName: factory8-sessions
             readOnly: true
-        # The renderer's credentials for the API, in its container alone: a
-        # short-lived token for its ServiceAccount, the cluster CA and the
-        # namespace — what the automatic mount would have provided.
-        - name: middleware-token
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  expirationSeconds: 3600
-              - configMap:
-                  name: kube-root-ca.crt
-                  items:
-                    - key: ca.crt
-                      path: ca.crt
-              - downwardAPI:
-                  items:
-                    - path: namespace
-                      fieldRef:
-                        fieldPath: metadata.namespace

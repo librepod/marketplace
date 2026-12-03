@@ -28,9 +28,7 @@ spec:
   # land in the worker's environment (upstream design: the worker holds no GitHub
   # token). Custom variables therefore only reach the worker when the worker
   # references them explicitly. The ship flow's settings (FACTORY8_BANDS,
-  # FACTORY8_PLUGIN) are items below, referenced by name like the others. The
-  # viewer token (FACTORY8_VIEWER_TOKEN) is read by the viewer's ExternalSecret
-  # (components/factory8-viewer), not by the worker.
+  # FACTORY8_PLUGIN) are items below, referenced by name like the others.
   settings:
     allowCustom: true
     items:
@@ -62,11 +60,11 @@ spec:
         required: true
       - name: FACTORY8_MODEL
         label: "Author model"
-        description: "LiteLLM model name the author agents use."
+        description: "LiteLLM model name the author agents use in the basic issue → PR flow. The ship flow ignores it: it takes each step's model from Ship-flow bands."
         default: "glm-5.3"
       - name: FACTORY8_REVIEW_MODEL
         label: "Reviewer model"
-        description: "LiteLLM model name the reviewer agents use."
+        description: "LiteLLM model name the reviewer agents use in the basic issue → PR flow. The ship flow ignores it: it takes each step's model from Ship-flow bands."
         default: "glm-5.3-flash"
       - name: FACTORY8_PLUGIN
         label: "Plugin repository"
@@ -75,15 +73,9 @@ spec:
         default: "https://github.com/factory8/factory8"
       - name: FACTORY8_BANDS
         label: "Ship-flow bands"
-        description: "Model and effort per ship-flow band. Each band needs a model; keep them in step with the model settings above. The implement ladder is a list — the first entry is the first attempt."
+        description: "Model and effort per ship-flow band — the only model settings the ship flow reads, so change the models here too when your gateway does not serve the defaults. The implement ladder is a list — the first entry is the first attempt."
         type: text
         default: '{"design": {"model": "glm-5.3", "effort": "high"}, "acceptance": {"model": "glm-5.3", "effort": "high"}, "implement": [{"model": "glm-5.3", "effort": "medium"}, {"model": "glm-5.3", "effort": "high"}], "review": {"model": "glm-5.3", "effort": "high"}, "diagnose": {"model": "glm-5.3", "effort": "high"}, "finish": {"model": "glm-5.3-flash"}}'
-      - name: FACTORY8_VIEWER_TOKEN
-        label: "Session viewer token"
-        description: "Bearer token the session viewer requires after SSO. Generated once per install; Traefik adds it for signed-in users."
-        sensitive: true
-        generate:
-          length: 64
 
   dependencies:
     required:
@@ -104,8 +96,8 @@ spec:
       # waits on either. collie is not a gate even though one workload does
       # wait on it — the inbox is the one piece that waits for Collie's token:
       # until Collie's settings hold FACTORY8_INBOX_TOKEN the inbox does not
-      # start, and this Kustomization reports not Ready until the user adds it
-      # (README.md has the procedure), while everything else runs.
+      # start (README.md has the procedure). The release below health-checks
+      # the core workloads only, so the app still reports Ready meanwhile.
       - kind: RuntimeClass
         description: "kata RuntimeClass (provided by kata-containers app) — required for sandboxes at run time, needs a node with /dev/kvm"
       - kind: LLMGateway
@@ -152,7 +144,28 @@ spec:
           name: marketplace-factory8
         path: ./overlays/librepod
         prune: true
-        wait: true
+        # Not `wait: true`: that health-checks every object, the inbox and its
+        # ExternalSecret included, which stay unready until the user adds
+        # Collie's token — an optional piece must not fail the whole app. Flux
+        # ignores healthChecks under wait: true. Add new core workloads here.
+        wait: false
+        healthChecks:
+          - apiVersion: apps/v1
+            kind: Deployment
+            name: postgres
+            namespace: factory8
+          - apiVersion: helm.toolkit.fluxcd.io/v2
+            kind: HelmRelease
+            name: temporal
+            namespace: factory8
+          - apiVersion: apps/v1
+            kind: Deployment
+            name: factory8-worker
+            namespace: factory8
+          - apiVersion: apps/v1
+            kind: Deployment
+            name: factory8-viewer
+            namespace: factory8-sandboxes
         postBuild:
           substitute:
             BASE_DOMAIN: "${BASE_DOMAIN}"

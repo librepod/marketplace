@@ -1,0 +1,26 @@
+# The viewer's only access control besides SSO (deployment.yaml): on the pod
+# network only Traefik may reach it, so a sandbox in this namespace cannot skip
+# the sign-in. Egress is denied outright: anyone signed in can run commands in
+# the pod through agentsview's custom terminal (upstream M8 design D1), and
+# this keeps them off the cluster network, Temporal included. The farm
+# sidecar's sync goes over loopback, which a NetworkPolicy does not touch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: factory8-viewer
+  namespace: factory8-sandboxes
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: factory8
+      app.kubernetes.io/component: viewer
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: 8080

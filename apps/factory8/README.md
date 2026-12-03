@@ -7,12 +7,14 @@ in a Kata sandbox pod on the cluster. Upstream: <https://github.com/factory8/fac
 
 - **Control plane** (`factory8` namespace): Postgres, Temporal with its Web UI, and the shared worker.
 - **Data plane** (`factory8-sandboxes` namespace): the namespace, the worker's RBAC, the sandbox Secret,
-  StorageClass `factory8-workspace`, PVC `factory8-sessions`, the session viewer and the Collie inbox.
+  PVC `factory8-sessions`, the session viewer and the Collie inbox — each behind a NetworkPolicy that admits
+  only Traefik, so the sandboxes cannot reach them directly.
+- **Cluster-scoped** (librepod overlay): StorageClass `factory8-workspace`.
 
 | Host | What | Access |
 |---|---|---|
 | `temporal.<base-domain>` | Temporal Web UI (the app's launch tile) | SSO |
-| `factory8-sessions.<base-domain>` | Session viewer (agentsview): every step's agent session | SSO; Traefik adds the viewer token after sign-in |
+| `factory8-sessions.<base-domain>` | Session viewer (agentsview): every step's agent session | SSO; only Traefik may reach the pod |
 | `factory8-inbox.<base-domain>` | Collie inbox: answer a waiting run from the phone | Collie's token only, TLS only |
 
 ## Install settings
@@ -24,11 +26,10 @@ in a Kata sandbox pod on the cluster. Upstream: <https://github.com/factory8/fac
 | `ANTHROPIC_BASE_URL` | Anthropic-compatible gateway the sandboxes call. Defaults to the in-cluster LiteLLM. |
 | `ANTHROPIC_AUTH_TOKEN` | Key for that gateway (e.g. a LiteLLM virtual key). Required. |
 | `FACTORY8_IMAGES` | JSON map of repository URL → sandbox image. Required. |
-| `FACTORY8_MODEL` | Model the author agents use. |
-| `FACTORY8_REVIEW_MODEL` | Model the reviewer agents use (may equal the author model). |
+| `FACTORY8_MODEL` | Model the author agents use in the basic flow. The ship flow ignores it (see `FACTORY8_BANDS`). |
+| `FACTORY8_REVIEW_MODEL` | Model the reviewer agents use in the basic flow (may equal the author model). |
 | `FACTORY8_PLUGIN` | Plugin repository whose skills the ship flow loads. Optional: the basic issue → PR flow does not use it. |
-| `FACTORY8_BANDS` | Model and effort per ship-flow band (JSON, six bands). Optional, like `FACTORY8_PLUGIN`. |
-| `FACTORY8_VIEWER_TOKEN` | Bearer token the session viewer requires. Generated once per install. |
+| `FACTORY8_BANDS` | Model and effort per ship-flow band (JSON, six bands). Optional, like `FACTORY8_PLUGIN`. Its models are the ship flow's only ones: change them when your gateway does not serve `glm-5.3`. |
 
 **Adding a repository:** add an entry `"https://github.com/<owner>/<repo>": "<sandbox image>"` to
 `FACTORY8_IMAGES`. A repository without an entry cannot run.
@@ -55,7 +56,9 @@ The inbox answers only to Collie's `FACTORY8_INBOX_TOKEN`, so it needs the colli
    ```
 
 Keep the variable in Collie's settings: it is the copy the inbox reads. Until it exists the inbox pod
-waits and the app's Kustomization reports not Ready, while everything else runs.
+waits, while everything else runs and the app reports Ready (only the core workloads are health-checked).
+To revoke the token, delete the variable: the inbox's Secret goes with it and the inbox fails closed on its
+next start (`kubectl -n factory8-sandboxes rollout restart deploy/factory8-inbox` to force it).
 
 ## Image tags
 

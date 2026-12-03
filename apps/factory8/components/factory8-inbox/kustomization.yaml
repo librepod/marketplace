@@ -17,6 +17,7 @@ kind: Component
 # label pairs are hardcoded in deployment.yaml and service.yaml. Collie's
 # bearer token is its only gate, and until Collie's settings hold it the pod
 # waits (fail closed) — deployment.yaml and externalsecret-inbox.yaml say how.
+# networkpolicy.yaml keeps the sandboxes from reaching it directly.
 
 configMapGenerator:
 - name: inbox
@@ -27,3 +28,4 @@ resources:
 - externalsecret-inbox.yaml
 - deployment.yaml
 - service.yaml
+- networkpolicy.yaml

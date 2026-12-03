@@ -5,7 +5,7 @@ kind: Kustomization
 # the resources added below carry theirs explicitly — `factory8` for the Temporal
 # UI route, the SSOClient and the CA ExternalSecret; `factory8-sandboxes` for the
 # viewer and inbox routes (the data-plane workloads themselves come from the
-# components).
+# components). The workspace StorageClass is cluster-scoped.
 
 resources:
 - ../../base
@@ -14,6 +14,7 @@ resources:
 - ingressroute-inbox.yaml
 - ssoclient.yaml
 - externalsecret-ca.yaml
+- storageclass-workspace.yaml
 
 images:
 # factory8's own images — the worker and inbox below, and the sandbox image in
@@ -36,9 +37,6 @@ images:
 - name: busybox
   newTag: "1.37.0"
   digest: sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-# curlimages/curl: the viewer's middleware sidecar (the token renderer).
-- name: curlimages/curl
-  newTag: "8.23.0"
 
 patches:
 - path: ./patch-helmrelease.yaml
