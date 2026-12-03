@@ -1,0 +1,69 @@
+# The Collie inbox: each run waiting on a question becomes a text ask in
+# Collie, a phone-facing chat bridge, and an answer resumes the run. Collie
+# sends a bearer token — the only gate: no SSO, and TLS only. That token is
+# Collie's own setting in OpenBao — FACTORY8_INBOX_TOKEN in Collie's entry, so
+# there is one copy — which externalsecret-inbox.yaml syncs into Secret
+# factory8-inbox; the user adds it to Collie (the app's README.md has the
+# procedure). The ref below is non-optional on purpose, fail closed: until the
+# token exists the pod waits in CreateContainerConfigError, while everything
+# else runs and the app reports Ready (its Flux Kustomization health-checks the
+# core workloads only — metadata.yaml) — the inbox never starts
+# unauthenticated. networkpolicy.yaml admits only Traefik.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory8-inbox
+  namespace: factory8-sandboxes
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory8
+      app.kubernetes.io/component: inbox
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory8
+        app.kubernetes.io/component: inbox
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inbox
+          image: ghcr.io/factory8/inbox
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: inbox
+          env:
+            - name: FACTORY8_INBOX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: factory8-inbox
+                  key: token
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: sessions
+              mountPath: /sessions
+              readOnly: true
+      volumes:
+        # Every step's logs, read-only: the session ID for the ask's link to
+        # the viewer comes from <runId>-<stage>/state/session under here.
+        - name: sessions
+          persistentVolumeClaim:
+            claimName: factory8-sessions
+            readOnly: true

@@ -1,5 +1,5 @@
-# The worker's only powers, scoped to this namespace: create/watch/delete the
-# step pods and create their PVCs. Nothing cluster-wide.
+# The worker's only powers, scoped to this namespace: create/get/delete the
+# step pods and their PVCs. Nothing cluster-wide.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -11,7 +11,7 @@ rules:
     verbs: [create, get, delete]
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
-    verbs: [create, get]
+    verbs: [create, get, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

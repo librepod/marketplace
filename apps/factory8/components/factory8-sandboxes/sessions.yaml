@@ -1,0 +1,15 @@
+# Every step's session logs: a folder <runId>-<stage> per step, and each step's
+# sandbox mounts only its own (subPath). The overlay picks the class
+# (patch-storage-class.yaml): nfs-client, whose Retain keeps the folder if this
+# PVC is deleted by mistake. The steps' workspace StorageClass is the overlay's too
+# (storageclass-workspace.yaml): its provisioner is cluster-specific.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: factory8-sessions
+  namespace: factory8-sandboxes
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi

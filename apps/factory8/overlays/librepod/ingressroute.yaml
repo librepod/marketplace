@@ -5,6 +5,10 @@ kind: IngressRoute
 metadata:
   name: temporal-web
   namespace: factory8
+  # The app's only route in its own namespace, so the marketplace launches it;
+  # without this the tile falls back to factory8.<base-domain>, which nothing serves.
+  annotations:
+    librepod.org/launch: "/"
 spec:
   entryPoints:
     - web

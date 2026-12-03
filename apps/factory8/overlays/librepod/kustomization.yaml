@@ -1,30 +1,49 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# No root namespace here either (two-namespace app — see base/kustomization.yaml);
-# the resources added below carry `namespace: factory8` explicitly.
+# No root namespace here either (two-namespace app — see base/kustomization.yaml):
+# the resources added below carry theirs explicitly — `factory8` for the Temporal
+# UI route, the SSOClient and the CA ExternalSecret; `factory8-sandboxes` for the
+# viewer and inbox routes (the data-plane workloads themselves come from the
+# components). The workspace StorageClass is cluster-scoped.
 
 resources:
 - ../../base
 - ingressroute.yaml
+- ingressroute-viewer.yaml
+- ingressroute-inbox.yaml
 - ssoclient.yaml
 - externalsecret-ca.yaml
+- storageclass-workspace.yaml
 
 images:
-# TODO(registry): placeholder until Factory8's CI publishes the Nix-built images
-# (issue #349 gap 1). When the upstream repo starts pushing, keep this tag equal
-# to spec.version in metadata.yaml in the same commit.
+# factory8's own images — the worker and inbox below, and the sandbox image in
+# the FACTORY8_IMAGES default (metadata.yaml) — are tagged with spec.version in
+# metadata.yaml: move them together. Until Factory8's CI publishes the Nix-built
+# images (issue #349 gap 1) these tags are placeholders.
 - name: ghcr.io/factory8/worker
-  newTag: "0.1.0"
+  newTag: "0.2.0"
+- name: ghcr.io/factory8/inbox
+  newTag: "0.2.0"
 - name: postgres
   newTag: "17-alpine"
+# agentsview (the session viewer) is a contract with its farm sidecar — the
+# /api/v1/sync call and the AGENTSVIEW_* names — so it is digest-pinned and
+# Renovate-disabled (renovate.json5): bump it by hand and re-check the sidecar.
+- name: ghcr.io/kenn-io/agentsview
+  newTag: "0.47.0"
+  digest: sha256:5890415a43dfb9314a95ee3eb9f425af61ec4772b458f031b4e4dfa4def61ccc
+# busybox: the viewer's farm-dir init container and farm sidecar.
+- name: busybox
+  newTag: "1.37.0"
+  digest: sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 
 patches:
 - path: ./patch-helmrelease.yaml
   target:
     kind: HelmRelease
     name: temporal
+# Two documents, so no `target:` (kustomize refuses one on a multi-document
+# patch): each document finds its PVC by name and namespace, which it must
+# carry since every resource in this two-namespace app does.
 - path: ./patch-storage-class.yaml
-  target:
-    kind: PersistentVolumeClaim
-    name: postgres

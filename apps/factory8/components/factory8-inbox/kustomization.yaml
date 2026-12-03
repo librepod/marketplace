@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# The Collie inbox: factory8's own image that turns each run waiting on a
+# question into a text ask in Collie, a phone-facing chat bridge. By the
+# librepod-app skill's placement rule — image ownership: a vendor's own
+# workloads belong in base/, components/ to the third-party units it bundles —
+# the inbox would sit in base/; this placement is a deliberate deviation. It
+# is a Component because each data-plane workload gets its own component next
+# to the viewer: both mount factory8-sessions in factory8-sandboxes, the same
+# namespace-driven reason components/factory8-sandboxes/ exists — base sets no
+# root `namespace:` for its two namespaces, and under base/ the second one is
+# reached through components. Like every resource in this two-namespace app
+# the inbox carries the namespace explicitly, and its generated ConfigMap gets
+# its own from base's name-regex patch (see the header comment there). No
+# transformers here — one would hoist to the composing kustomization — so both
+# label pairs are hardcoded in deployment.yaml and service.yaml. Collie's
+# bearer token is its only gate, and until Collie's settings hold it the pod
+# waits (fail closed) — deployment.yaml and externalsecret-inbox.yaml say how.
+# networkpolicy.yaml keeps the sandboxes from reaching it directly.
+
+configMapGenerator:
+- name: inbox
+  envs:
+  - inbox.env
+
+resources:
+- externalsecret-inbox.yaml
+- deployment.yaml
+- service.yaml
+- networkpolicy.yaml

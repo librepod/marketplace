@@ -31,12 +31,15 @@ components:
 - ../components/postgres
 - ../components/temporal
 - ../components/factory8-sandboxes
+- ../components/factory8-viewer
+- ../components/factory8-inbox
 
 patches:
 # configMapGenerator output has no namespace field — pin the worker's and
-# postgres's ConfigMaps to the control-plane namespace (see header comment).
-# The name regexes match the PRE-hash generator names (patches run before the
-# hash suffix is added), so `factory8.*`, not `factory8-.*`.
+# postgres's ConfigMaps to the control-plane namespace, and the viewer's and
+# inbox's to the data plane, factory8-sandboxes (see header comment). The name
+# regexes match the PRE-hash generator names (patches run before the hash
+# suffix is added), so `factory8.*`, not `factory8-.*`.
 - target:
     kind: ConfigMap
     name: factory8.*
@@ -51,3 +54,17 @@ patches:
     - op: add
       path: /metadata/namespace
       value: factory8
+- target:
+    kind: ConfigMap
+    name: viewer.*
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: factory8-sandboxes
+- target:
+    kind: ConfigMap
+    name: inbox.*
+  patch: |-
+    - op: add
+      path: /metadata/namespace
+      value: factory8-sandboxes

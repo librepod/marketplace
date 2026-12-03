@@ -1,0 +1,140 @@
+# The session viewer: agentsview over every step's session logs, in the data
+# plane because a pod mounts only its own namespace's PVCs and the sessions
+# volume is factory8-sandboxes'. SSO (the overlay's route) is its only login:
+# agentsview's own bearer token is off, so nothing secret has to sit in a
+# Traefik Middleware. That is safe only because networkpolicy.yaml admits
+# Traefik alone, so a sandbox cannot call the Service directly (the reason
+# upstream keeps the token, M8 design D4).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory8-viewer
+  namespace: factory8-sandboxes
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory8
+      app.kubernetes.io/component: viewer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory8
+        app.kubernetes.io/component: viewer
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      # agentsview drops a projects folder missing at its start and never looks
+      # again, so it exists before.
+      initContainers:
+        - name: farm-dir
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          command: [mkdir, -p, /farm/.claude/projects]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: farm
+              mountPath: /farm
+      containers:
+        - name: viewer
+          image: ghcr.io/kenn-io/agentsview
+          imagePullPolicy: IfNotPresent
+          # An unauthenticated non-loopback bind is allowed only through the
+          # --host flag (AGENTSVIEW_HOST refuses it), and --public-url makes the
+          # proxied Host trusted: without it every API call through Traefik is
+          # 403 (checked against 0.47.0).
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --public-url
+            - https://factory8-sessions.${BASE_DOMAIN:=libre.pod}
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: viewer
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: sessions
+              mountPath: /sessions
+              readOnly: true
+            - name: farm
+              mountPath: /farm
+              readOnly: true
+            - name: data
+              mountPath: /data
+        # The link farm (upstream design M8 D2, D3): every 30 s, a link per
+        # step's project directory, named after its folder `<runId>-<stage>`
+        # (a step's further project directories get `-<project>` appended), then
+        # a sync, since agentsview's watcher misses writes from the sandboxes'
+        # NFS clients. The sync needs an Origin header: agentsview refuses a
+        # POST without one. A link whose step folder was deleted by hand goes
+        # too. shortcut: each sync stats every kept session file over NFS; call
+        # it less often when kept runs reach the thousands.
+        # Variables stay braceless (`$VAR`) on purpose: Flux's substitution
+        # rewrites every braced reference in the manifest.
+        - name: farm
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c]
+          args:
+            - |
+              while :; do
+                for d in /sessions/*/projects/*/; do
+                  [ -d "$d" ] || continue
+                  link=/farm/.claude/projects/$(echo "$d" | cut -d/ -f3)
+                  alt=$link-$(basename "$d")
+                  [ -L "$alt" ] && continue
+                  [ -L "$link" ] && [ "$(readlink "$link")" != "$d" ] && link=$alt
+                  [ -L "$link" ] || ln -s "$d" "$link"
+                done
+                for l in /farm/.claude/projects/*; do [ -e "$l" ] || rm -f "$l"; done
+                wget -q -O /dev/null --header 'Origin: http://127.0.0.1:8080' --post-data '' http://127.0.0.1:8080/api/v1/sync || true
+                sleep 30
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: sessions
+              mountPath: /sessions
+              readOnly: true
+            - name: farm
+              mountPath: /farm
+      volumes:
+        # Links to each step's project directory on the sessions volume, outside
+        # it, so agentsview watches one directory.
+        - name: farm
+          emptyDir: {}
+        # agentsview's index, rebuilt from the sessions volume at start.
+        - name: data
+          emptyDir: {}
+        # Every step's logs, read-only here: the viewer never writes them.
+        - name: sessions
+          persistentVolumeClaim:
+            claimName: factory8-sessions
+            readOnly: true

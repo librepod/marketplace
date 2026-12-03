@@ -62,6 +62,9 @@
         "valkey",
         "minio/minio",
         "ghcr.io/immich-app/postgres",
+        // factory8's session viewer: its farm sidecar's /api/v1/sync call and the
+        // AGENTSVIEW_* names are a contract with the pinned version — bump by hand.
+        "ghcr.io/kenn-io/agentsview",
         "openbao/openbao",
       ],
       enabled: false,
