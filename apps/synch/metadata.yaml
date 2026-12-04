@@ -15,7 +15,7 @@ spec:
   # watches this field via github-releases; when it opens a bump PR, re-pin
   # the image newTag in that same PR per the pin rule.
   # renovate: datasource=github-releases depName=hjinco/synch
-  version: "0.5.7"
+  version: "0.6.0"
 
   source:
     type: oci-kustomize
