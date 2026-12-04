@@ -10,7 +10,7 @@ spec:
   website: "https://data-importer.firefly-iii.org/"
 
   # renovate: datasource=docker depName=fireflyiii/data-importer extractVersion=^version-(?<version>.+)$
-  version: "2.3.5"   # tracks fireflyiii/data-importer; keep compatible with the pinned firefly-iii core
+  version: "2.3.10"   # tracks fireflyiii/data-importer; keep compatible with the pinned firefly-iii core
 
   source:
     type: oci-kustomize
