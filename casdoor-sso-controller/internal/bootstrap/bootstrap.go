@@ -10,7 +10,6 @@ package bootstrap
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -36,7 +35,7 @@ type Credentials struct {
 // Implemented by *casdoor.SessionClient; faked in tests.
 type CasdoorMinter interface {
 	Login(ctx context.Context, adminPassword string) error
-	CreateAccessKey(ctx context.Context, name, accessKey, accessSecret string) error
+	CreateAccessKey(ctx context.Context, name string) (accessKey, accessSecret string, err error)
 	DeleteAccessKey(ctx context.Context, name string) error
 }
 
@@ -50,14 +49,12 @@ type Deps struct {
 	KeyName       string // Casdoor key name, e.g. librepod-sso-controller
 	AdminPassword string
 	Logger        logr.Logger // optional; zero value discards. Production sets ctrl.Log.
-	// KeyGen overrides the credential generator (test seam). Nil => random UUIDs.
-	KeyGen func() (accessKey, accessSecret string, err error)
 }
 
 // Run is idempotent. PVC file present -> materialize Secret from it (no Casdoor
-// calls). PVC file absent -> login, mint a key with client-supplied creds, write
-// the PVC file, then the Secret. On a name conflict it deletes the stale key
-// and retries once.
+// calls). PVC file absent -> login, mint a key (Casdoor generates the
+// credential), write the PVC file, then the Secret. On a name conflict it
+// deletes the stale key and retries once.
 func Run(ctx context.Context, d Deps) error {
 	if creds, ok := readCreds(d.CredsFile); ok {
 		d.Logger.Info("creds file present; materializing Secret from PVC (no Casdoor contact)", "key", d.KeyName)
@@ -65,27 +62,19 @@ func Run(ctx context.Context, d Deps) error {
 	}
 
 	d.Logger.Info("creds file absent; logging in to mint a new access key", "key", d.KeyName)
-	ak, as, err := d.genKey()
-	if err != nil {
-		return fmt.Errorf("generate credential: %w", err)
-	}
 	if err := d.Casdoor.Login(ctx, d.AdminPassword); err != nil {
 		return fmt.Errorf("casdoor login: %w", err)
 	}
-	if err := d.Casdoor.CreateAccessKey(ctx, d.KeyName, ak, as); err != nil {
+	ak, as, err := d.Casdoor.CreateAccessKey(ctx, d.KeyName)
+	if err != nil {
 		// Create failed — typically a stale same-name key after PVC loss, but any
-		// error lands here (delete-by-name is a no-op on a missing key). We
-		// regenerate creds so a duplicate accessKey *value* conflict is also
-		// recovered, then retry the create once.
+		// error lands here (delete-by-name is a no-op on a missing key). Delete,
+		// then retry the create once.
 		d.Logger.Info("create access key failed; deleting stale key and retrying", "key", d.KeyName, "err", err)
 		if delErr := d.Casdoor.DeleteAccessKey(ctx, d.KeyName); delErr != nil {
 			return fmt.Errorf("create access key: %w (stale-key delete also failed: %v)", err, delErr)
 		}
-		ak, as, err = d.genKey()
-		if err != nil {
-			return fmt.Errorf("regenerate credential: %w", err)
-		}
-		if err := d.Casdoor.CreateAccessKey(ctx, d.KeyName, ak, as); err != nil {
+		if ak, as, err = d.Casdoor.CreateAccessKey(ctx, d.KeyName); err != nil {
 			return fmt.Errorf("create access key after stale delete: %w", err)
 		}
 	}
@@ -96,21 +85,6 @@ func Run(ctx context.Context, d Deps) error {
 		return fmt.Errorf("write creds file: %w", err)
 	}
 	return ensureSecret(ctx, d, creds)
-}
-
-func (d Deps) genKey() (string, string, error) {
-	if d.KeyGen != nil {
-		return d.KeyGen()
-	}
-	ak, err := newUUID()
-	if err != nil {
-		return "", "", err
-	}
-	as, err := newUUID()
-	if err != nil {
-		return "", "", err
-	}
-	return ak, as, nil
 }
 
 // readCreds returns the stored credentials and true, or false if the file is
@@ -180,16 +154,4 @@ func ensureSecret(ctx context.Context, d Deps, c Credentials) error {
 		return nil
 	})
 	return err
-}
-
-// newUUID returns a random RFC-4122 v4 UUID string. crypto/rand failure is
-// surfaced by the caller (a credential must never be silently weak).
-func newUUID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 0x0f) | 0x40 // version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]), nil
 }
