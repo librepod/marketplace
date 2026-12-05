@@ -18,13 +18,14 @@ SA_DIR=/var/run/secrets/kubernetes.io/serviceaccount
 
 # Wall-clock budget for every wait below. The Job's activeDeadlineSeconds
 # (900) is a TERMINAL failure — DeadlineExceeded is never retried by the
-# job controller, and a pod hung in a wait loop burns the whole budget and
-# wedges the bootstrap until someone deletes the Job by hand. Dying at our
-# own earlier deadline instead is an ordinary pod failure: restartPolicy
-# Never + backoffLimit re-run the whole Job, each attempt with a fresh 900s.
-# 780s leaves room for the config calls after the last wait. Sized for a
-# slow-link cold boot (openbao image pull + PVC mount can lag the Job pod
-# by minutes); if even that is not enough, the backoff retries absorb it.
+# job controller — and Job-wide: it counts from Job start across every
+# attempt, image pulls included, so a pod hung in a wait loop burns it for
+# all retries. Dying at our own earlier deadline instead is an ordinary pod
+# failure that restartPolicy Never + backoffLimit retry within the window
+# left; once the Job itself fails, its ttlSecondsAfterFinished lets Flux
+# recreate it with a fresh 900s (job.yaml). 780s leaves room for the config
+# calls after the last wait. Sized for a slow-link cold boot (openbao image
+# pull + PVC mount can lag the Job pod by minutes).
 # (The env override shrinks the budget in tests; the ConfigMap carries
 # substitute: disabled, so ${...:-} is safe from postBuild substitution.)
 BUDGET=$(( $(date +%s) + ${OPENBAO_BOOTSTRAP_BUDGET_SECONDS:-780} ))

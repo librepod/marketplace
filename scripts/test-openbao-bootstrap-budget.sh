@@ -7,7 +7,9 @@
 # land BEFORE the Secret create so a failed create self-heals on retry
 # instead of bricking the bootstrap (PVC-wipe territory); and the init call
 # must carry its own longer BAO_CLIENT_TIMEOUT — a 30s client-side timeout on
-# an init that committed server-side drops the only copy of the credentials.
+# an init that committed server-side drops the only copy of the credentials;
+# and a terminally failed Job must be TTL-GC'd so Flux recreates it
+# (marketplace-nrr).
 #
 # Runs the REAL scripts under docker (alpine + stub bao/kubectl) because they
 # hardcode container paths (/shared, /seal). The budget is shrunk to 3s via
@@ -125,6 +127,14 @@ run "$shared" bootstrap.sh -e BAO_STUB_API=up -e OPENBAO_BOOTSTRAP_BUDGET_SECOND
 grep -q "init-timeout=5m" "$shared/bao-env.log" \
   || fail "bao operator init did not see BAO_CLIENT_TIMEOUT=5m (per-call override lost)"
 echo "    ok: init ran with the per-call override; script completed"
+
+echo "==> F: a terminally failed Job self-heals (ttlSecondsAfterFinished on the Job spec)"
+# activeDeadlineSeconds is Job-wide (all attempts + image pulls) and terminal,
+# and Flux's apply is a no-op on an existing Failed Job: only the TTL GC lets
+# the next reconcile recreate it (marketplace-nrr). Two-space indent = Job spec.
+grep -qE '^  ttlSecondsAfterFinished: [1-9][0-9]*$' "$COMP/job.yaml" \
+  || fail "job.yaml has no Job-level ttlSecondsAfterFinished — a DeadlineExceeded/BackoffLimitExceeded Job wedges until deleted by hand"
+echo "    ok: Failed Jobs are GC'd for Flux to recreate"
 
 echo "==> syntax: sh -n on both scripts (busybox, as in production)"
 docker run --rm -v "$PWD/$COMP:/scripts:ro" "$IMAGE" \
