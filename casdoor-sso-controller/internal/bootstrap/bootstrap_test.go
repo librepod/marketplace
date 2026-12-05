@@ -27,13 +27,18 @@ type fakeMinter struct {
 }
 
 func (f *fakeMinter) Login(context.Context, string) error { return f.loginErr }
-func (f *fakeMinter) CreateAccessKey(context.Context, string, string, string) error {
+
+// CreateAccessKey returns the credential "Casdoor generated" (ak/as) on success.
+func (f *fakeMinter) CreateAccessKey(context.Context, string) (string, string, error) {
 	if len(f.createErrs) == 0 {
-		return nil
+		return "ak", "as", nil
 	}
 	err := f.createErrs[0]
 	f.createErrs = f.createErrs[1:]
-	return err
+	if err != nil {
+		return "", "", err
+	}
+	return "ak", "as", nil
 }
 func (f *fakeMinter) DeleteAccessKey(context.Context, string) error {
 	f.Deletes++
@@ -59,7 +64,6 @@ func newDeps(t *testing.T, m CasdoorMinter) Deps {
 		SecretNS:      "casdoor-sso-controller",
 		KeyName:       "librepod-sso-controller",
 		AdminPassword: "123",
-		KeyGen:        func() (string, string, error) { return "ak", "as", nil },
 	}
 }
 
@@ -109,7 +113,7 @@ func TestRun_PVCAbsent_MintsKey_WritesPVCAndSecret(t *testing.T) {
 	}
 	got := secretData(t, d)
 	if got["accessKey"] != "ak" || got["accessSecret"] != "as" {
-		t.Fatalf("secret=%v, want generated ak/as", got)
+		t.Fatalf("secret=%v, want the ak/as Casdoor returned", got)
 	}
 	// PVC file now persists the credential (steady-state on next boot).
 	b, err := os.ReadFile(d.CredsFile)
@@ -139,7 +143,7 @@ func TestRun_LoginFailure_NoWrites(t *testing.T) {
 }
 
 // TestRun_CreateConflict_DeletesStaleAndRetries: when add-key fails (stale
-// same-name key), Run deletes the stale key and retries once with fresh creds.
+// same-name key), Run deletes the stale key and retries once.
 func TestRun_CreateConflict_DeletesStaleAndRetries(t *testing.T) {
 	m := &fakeMinter{createErrs: []error{errSentinel()}} // first add-key fails, second ok
 	d := newDeps(t, m)

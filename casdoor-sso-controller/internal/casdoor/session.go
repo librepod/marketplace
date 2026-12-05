@@ -64,11 +64,12 @@ func (c *SessionClient) Login(ctx context.Context, password string) error {
 	return nil
 }
 
-// CreateAccessKey creates a User=admin access key with a CLIENT-SUPPLIED
-// accessKey/accessSecret (Casdoor stores them verbatim) and state=Active. The
-// caller generated the credential, so nothing is read back from Casdoor — the
-// add-key response is just "Affected" and get-keys masks the secret.
-func (c *SessionClient) CreateAccessKey(ctx context.Context, name, accessKey, accessSecret string) error {
+// CreateAccessKey creates a User=admin access key (state=Active) and returns
+// the credential Casdoor generated for it. Casdoor 4.x's add-key always
+// generates the accessKey/accessSecret itself, ignoring any client-supplied
+// pair (3.106 kept them), and its response is just "Affected" — so the pair is
+// read back with get-key, which, unlike get-keys, does not mask the secret.
+func (c *SessionClient) CreateAccessKey(ctx context.Context, name string) (accessKey, accessSecret string, err error) {
 	body := map[string]any{
 		"owner":        "built-in",
 		"name":         name,
@@ -77,18 +78,28 @@ func (c *SessionClient) CreateAccessKey(ctx context.Context, name, accessKey, ac
 		"organization": "built-in",
 		"application":  "",
 		"user":         "admin",
-		"accessKey":    accessKey,
-		"accessSecret": accessSecret,
 		"state":        "Active",
 	}
 	var resp apiResp
 	if err := c.do(ctx, http.MethodPost, "/api/add-key", nil, body, &resp); err != nil {
-		return err
+		return "", "", err
 	}
 	if resp.Status != "ok" {
-		return fmt.Errorf("add-key %q: %s", name, resp.Msg)
+		return "", "", fmt.Errorf("add-key %q: %s", name, resp.Msg)
 	}
-	return nil
+
+	var got apiResp
+	if err := c.do(ctx, http.MethodGet, "/api/get-key", url.Values{"id": {"built-in/" + name}}, nil, &got); err != nil {
+		return "", "", err
+	}
+	var key struct {
+		AccessKey    string `json:"accessKey"`
+		AccessSecret string `json:"accessSecret"`
+	}
+	if got.Status != "ok" || json.Unmarshal(got.Data, &key) != nil || key.AccessKey == "" || key.AccessSecret == "" {
+		return "", "", fmt.Errorf("get-key %q: no credential returned (status %q: %s)", name, got.Status, got.Msg)
+	}
+	return key.AccessKey, key.AccessSecret, nil
 }
 
 // DeleteAccessKey removes a key by name with a minimal {owner,name} body
