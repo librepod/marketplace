@@ -13,7 +13,16 @@ metadata:
     app.kubernetes.io/name: openbao
 spec:
   backoffLimit: 6
+  # Job-wide, not per attempt: counts from Job start across every retry and
+  # image pull, and DeadlineExceeded is terminal.
   activeDeadlineSeconds: 900
+  # Self-healing failure: a DeadlineExceeded/BackoffLimitExceeded Job is
+  # TTL-GC'd and recreated by the next Flux reconcile with a fresh deadline
+  # (kustomize apply alone is a no-op on an unchanged existing Job, so without
+  # TTL a failed Job wedges until someone deletes it by hand — e.g. a slow-link
+  # cold boot whose image pulls eat the 900s). A Completed Job is GC'd too, so
+  # the bootstrap re-runs every Flux interval; re-runs are idempotent.
+  ttlSecondsAfterFinished: 600
   template:
     metadata:
       labels:
@@ -24,7 +33,7 @@ spec:
         # (and the ConfigMap's name hash is disabled precisely so script
         # edits don't rewrite it), so this is what makes the apply recreate
         # (force:true) and re-run the bootstrap, which is idempotent.
-        openbao.librepod/policies-version: "7"
+        openbao.librepod/policies-version: "8"
     spec:
       restartPolicy: Never
       serviceAccountName: openbao-bootstrap
