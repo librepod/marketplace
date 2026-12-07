@@ -1,6 +1,6 @@
 # Headscale configuration
 #
-# Default config (for reference): https://github.com/juanfont/headscale/blob/v0.28.0/config-example.yaml
+# Default config (for reference): https://github.com/juanfont/headscale/blob/v0.29.8/config-example.yaml
 #
 # Settings changed from defaults:
 #   server_url         → https://<PUBLIC_HOST>, the hostname of whichever exposure

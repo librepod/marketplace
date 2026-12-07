@@ -60,8 +60,8 @@ spec:
             - name: oidc-secret
               mountPath: /etc/headplane/oidc
               readOnly: true
-            # Headscale API key — read via oidc.headscale_api_key_path in
-            # config.yaml (v0.6.3 field name). Mounted via subPath into
+            # Headscale API key — read via headscale.api_key_path in
+            # config.yaml. Mounted via subPath into
             # /etc/headscale/. The Secret is provisioned automatically on first
             # install by the bootstrap-api-key component (a post-deploy Job that
             # mints the key). The volume is REQUIRED (see below), so this pod
@@ -113,7 +113,7 @@ spec:
             items:
               - key: OIDC_CLIENT_SECRET
                 path: client_secret
-        # Headscale API key (consumed via oidc.headscale_api_key_path).
+        # Headscale API key (consumed via headscale.api_key_path).
         # REQUIRED: provisioned automatically on first install by the
         # bootstrap-api-key component (components/bootstrap-api-key/), a Job that
         # waits for headscale, mints a key via `headscale apikeys create`, and
