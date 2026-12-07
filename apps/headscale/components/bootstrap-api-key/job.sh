@@ -11,7 +11,7 @@
 #
 # IMAGE DEPENDENCY: minting execs `headscale apikeys create` in the headscale
 # container, which requires the headscale CLI to be callable via exec. This is
-# true for the pinned v0.28.0-debug image. If you switch to the distroless
+# true for the pinned -debug image. If you switch to the distroless
 # non-debug image, exec the binary by its full path instead, or move minting to
 # a unix-socket sidecar in the headscale pod (headscale's default unix_socket
 # allows unauthenticated CLI access from within the pod). See headscale config:

@@ -14,7 +14,7 @@ images:
   # The Headscale container image is based on a "distroless" image that does not
   # contain a shell or any other debug tools. If you need to debug headscale running
   # in the Docker container, you can use the -debug variant:
-  # docker.io/headscale/headscale:v0.28.0-debug
+  # docker.io/headscale/headscale:v0.29.8-debug
 - name: headscale/headscale
   newTag: v0.29.8-debug
 - name: ghcr.io/tale/headplane
