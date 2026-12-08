@@ -121,7 +121,14 @@ Do not re-derive these; the render evidence used the overlay's exact values
   `accessKey`/`accessSecret` from the query string (`getUsernameByKeyPair`:
   lookup by key, verbatim secret compare, `state == Active`, optional
   expiry) — the exact contract casdoor-sso-controller's bootstrap mints
-  (Active, no expiry, client-supplied secret).
+  (Active, no expiry, client-supplied secret). *(Amended 2026-12-08, PR #446:
+  the "client-supplied secret" half was wrong for 4.x, and it broke every fresh
+  install until then. `add-key` in 4.29.0 ignores a client-supplied
+  accessKey/accessSecret and generates its own pair, so the controller stored a
+  credential Casdoor never kept. The bootstrap no longer sends one: it reads
+  the generated pair back with `/api/get-key`, which returns the secret
+  unmasked. This supersedes the bootstrap's earlier client-side generation
+  of the pair.)*
 - `/api/delete-application` still requires the full application object as the
   body and answers `Affected`/`Unaffected` — the 3.x contract the controller
   code and its silent-no-op guard were written against.
