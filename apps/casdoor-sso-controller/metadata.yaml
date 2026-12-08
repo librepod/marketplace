@@ -9,7 +9,7 @@ spec:
   category: "System"
   website: "https://github.com/librepod/marketplace"
 
-  version: "0.2.6"
+  version: "0.2.7"
 
   source:
     type: oci-kustomize
