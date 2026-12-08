@@ -96,8 +96,11 @@ func (c *SessionClient) CreateAccessKey(ctx context.Context, name string) (acces
 		AccessKey    string `json:"accessKey"`
 		AccessSecret string `json:"accessSecret"`
 	}
-	if got.Status != "ok" || json.Unmarshal(got.Data, &key) != nil || key.AccessKey == "" || key.AccessSecret == "" {
-		return "", "", fmt.Errorf("get-key %q: no credential returned (status %q: %s)", name, got.Status, got.Msg)
+	// "***" is what Casdoor's GetMaskedKey puts in place of the secret. The
+	// 4.29.0 get-key handler does not mask, but a masked value must never be
+	// persisted: every later boot trusts the stored pair without asking Casdoor.
+	if got.Status != "ok" || json.Unmarshal(got.Data, &key) != nil || key.AccessKey == "" || key.AccessSecret == "" || key.AccessSecret == "***" {
+		return "", "", fmt.Errorf("get-key %q: no usable credential returned (status %q: %s)", name, got.Status, got.Msg)
 	}
 	return key.AccessKey, key.AccessSecret, nil
 }

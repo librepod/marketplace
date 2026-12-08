@@ -57,6 +57,14 @@ func TestSessionClient_LoginStoresCookie(t *testing.T) {
 	if addBody["user"] != "admin" || addBody["type"] != "User" {
 		t.Fatalf("key scope wrong: %v", addBody)
 	}
+	// On 3.106 a client-supplied pair wins over Casdoor's, so sending one would
+	// silently bring back the key Casdoor never stored.
+	if _, ok := addBody["accessKey"]; ok {
+		t.Fatalf("add-key must not send accessKey: %v", addBody)
+	}
+	if _, ok := addBody["accessSecret"]; ok {
+		t.Fatalf("add-key must not send accessSecret: %v", addBody)
+	}
 }
 
 func TestSessionClient_LoginError(t *testing.T) {
@@ -85,20 +93,31 @@ func TestSessionClient_CreateAccessKey_NonOkIsError(t *testing.T) {
 }
 
 // TestSessionClient_CreateAccessKey_NoCredentialReadBackIsError: a get-key that
-// returns no accessKey/accessSecret must fail the mint, never persist an empty
-// credential the manager would then authenticate with.
+// returns no usable accessKey/accessSecret (missing, empty, or masked) must
+// fail the mint, never persist a credential the manager can't authenticate with.
 func TestSessionClient_CreateAccessKey_NoCredentialReadBackIsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data := json.RawMessage(`"Affected"`)
-		if r.URL.Path == "/api/get-key" {
-			data = json.RawMessage(`null`) // key missing
-		}
-		_ = json.NewEncoder(w).Encode(apiResp{Status: "ok", Data: data})
-	}))
-	t.Cleanup(srv.Close)
-	c := NewSessionClient(srv.URL, 0)
-	if _, _, err := c.CreateAccessKey(context.Background(), "n"); err == nil {
-		t.Fatal("expected error when get-key returns no credential")
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{"key missing", `null`},
+		{"fields empty", `{"name":"n","accessKey":"","accessSecret":""}`},
+		{"secret masked", `{"name":"n","accessKey":"k","accessSecret":"***"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data := json.RawMessage(`"Affected"`)
+				if r.URL.Path == "/api/get-key" {
+					data = json.RawMessage(tc.data)
+				}
+				_ = json.NewEncoder(w).Encode(apiResp{Status: "ok", Data: data})
+			}))
+			t.Cleanup(srv.Close)
+			c := NewSessionClient(srv.URL, 0)
+			if _, _, err := c.CreateAccessKey(context.Background(), "n"); err == nil {
+				t.Fatalf("expected error when get-key returns %s", tc.name)
+			}
+		})
 	}
 }
 

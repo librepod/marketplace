@@ -67,15 +67,17 @@ func Run(ctx context.Context, d Deps) error {
 	}
 	ak, as, err := d.Casdoor.CreateAccessKey(ctx, d.KeyName)
 	if err != nil {
-		// Create failed — typically a stale same-name key after PVC loss, but any
-		// error lands here (delete-by-name is a no-op on a missing key). Delete,
-		// then retry the create once.
-		d.Logger.Info("create access key failed; deleting stale key and retrying", "key", d.KeyName, "err", err)
+		// Create failed for one of two reasons: a stale same-name key after PVC
+		// loss, or a key was minted but reading it back failed (in which case
+		// Casdoor holds a key this pod never learned the secret of). Both clear
+		// the same way: delete-by-name (a no-op on a missing key), then retry
+		// the create once.
+		d.Logger.Info("create access key failed; deleting any same-name key and retrying", "key", d.KeyName, "err", err)
 		if delErr := d.Casdoor.DeleteAccessKey(ctx, d.KeyName); delErr != nil {
-			return fmt.Errorf("create access key: %w (stale-key delete also failed: %v)", err, delErr)
+			return fmt.Errorf("create access key: %w (same-name key delete also failed: %v)", err, delErr)
 		}
 		if ak, as, err = d.Casdoor.CreateAccessKey(ctx, d.KeyName); err != nil {
-			return fmt.Errorf("create access key after stale delete: %w", err)
+			return fmt.Errorf("create access key after delete-retry: %w", err)
 		}
 	}
 
