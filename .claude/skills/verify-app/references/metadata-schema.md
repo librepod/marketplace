@@ -18,8 +18,10 @@ spec:
   website: "https://project-url"
   version: "1.0.0"           # Default OCI artifact tag
   source: { ... }            # OCI artifact source definition
-  params: { ... }            # Required user parameters
-  secrets: [ ... ]           # Secrets to generate (optional)
+  settings: { ... }          # Install questions + generated secrets — contract in the `librepod-app` skill
+  components: [ ... ]        # Shared components offered at install — see `components/README.md`
+  params: { ... }            # Legacy
+  secrets: [ ... ]           # Legacy; no shipped app declares it
   dependencies: { ... }      # Cluster dependencies
   templates: { ... }         # Flux resource templates
 ```
@@ -52,7 +54,7 @@ Map of Flux resource templates. Each key becomes a filename (e.g., `source` →
 **Tag replacement**: The `source` template's `spec.ref.tag` field is replaced
 with the effective OCI tag (from `--tag` argument or `spec.version`).
 
-### spec.secrets
+### spec.secrets (legacy — no shipped app declares it; new apps use `spec.settings`)
 
 Array of secret definitions. Each secret can be:
 
@@ -89,8 +91,7 @@ params:
       example: "example.com"
 ```
 
-Currently, `BASE_DOMAIN` is the only required parameter for all apps. The
-render script always substitutes it.
+No shipped app requires a parameter. The render script always substitutes `BASE_DOMAIN`.
 
 ### spec.dependencies
 
@@ -147,7 +148,7 @@ templates:
       - release.yaml
 ```
 
-## Example: App with Secrets (vaultwarden)
+## Example: Legacy Secrets
 
 ```yaml
 secrets:

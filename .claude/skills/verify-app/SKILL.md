@@ -83,7 +83,7 @@ Determine the app name and OCI artifact tag.
 **Inputs** (infer from context or ask the user):
 - `<app-name>` — the marketplace app to test (e.g., `whoami`, `vaultwarden`)
 - `<tag>` — OCI artifact tag. Common values:
-  - `PR-<number>` — artifact published by a PR's CI workflow
+  - `pr-<number>` — artifact published by a PR's CI workflow
   - `latest` — most recent publish on master
   - Specific version — e.g., `1.35.2-alpine`
   - If not specified, use `spec.version` from metadata.yaml

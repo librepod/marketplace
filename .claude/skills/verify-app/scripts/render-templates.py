@@ -7,7 +7,7 @@ metadata.yaml and renders them with variable substitution and OCI tag override.
 Requires: pyyaml (install via: pip install pyyaml, or nix-shell -p python3Packages.pyyaml)
 
 Usage:
-    python3 render-templates.py --app whoami --tag PR-42 --base-domain librepod.dev
+    python3 render-templates.py --app whoami --tag pr-42 --base-domain librepod.dev
     python3 render-templates.py --app vaultwarden --output-dir /tmp/verify-app
 """
 
