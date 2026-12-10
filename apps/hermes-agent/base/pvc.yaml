@@ -1,7 +1,19 @@
-# Holds the ENTIRE persistent environment: the hermes managed source checkout
-# (code + git history), PM tool store (Python/Node generations), sessions,
-# self-created skills, memory, and config.yaml. ~4 GiB after first install;
-# 10 Gi leaves room for the agent to grow tools and skills for years.
+# Holds the entire persistent state: config.yaml, .env, sessions, skills,
+# memory, cron jobs, plugins and the agent's tool installs; 10 Gi leaves room
+# for it to grow.
+#
+# Leftovers on volumes written by the v0.x launcher (it installed and ran a
+# source checkout from here). Nothing in the stock image reads them. They are
+# dead weight and are NOT deleted automatically — remove them by hand from a
+# shell in the pod once the new version is confirmed working:
+#   hermes-agent/   that source checkout (~1 GB)
+#   tools/          its managed Python/Node toolchain
+#   .local/bin/     its launcher entries (hermes, hermes-acp, hermes-agent;
+#                   the image's own `hermes` comes first on PATH)
+#   source-checks/, install_id, .install_id.lock,
+#   .hermes-update-in-progress.lock   its self-updater's bookkeeping
+#   workspace/AGENTS.md   the old operating notes (now a read-only mount at
+#                   /opt/data/AGENTS.md)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

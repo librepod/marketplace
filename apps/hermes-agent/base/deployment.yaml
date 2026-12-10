@@ -1,18 +1,12 @@
-# Sentinel harness. The marketplace/Flux owns ONLY what is in this file set;
-# the hermes-agent code itself lives on the data PVC and updates out-of-band
-# via `hermes update` (cron check + /update in chat) — never via image bumps.
+# Stock upstream image, no custom launcher: the pod runs the image's own
+# entrypoint (s6-overlay supervision tree) with `gateway run`, and the overlay's
+# image tag decides which Hermes runs — an app update is an image bump, like
+# every other marketplace app.
 #
-# - runtimeClassName kata: hardware-isolated micro-VM (RuntimeClass "kata" is
-#   created by the kata-containers app). Root inside the VM is not host root.
-# - runAsUser 0 + privileged: hermes has full root on its own machine. The
-#   installer and `hermes update` manage distro packages (libatomic etc.) as
-#   root, and privileged adds what the default capability set withholds
-#   (SYS_ADMIN, NET_ADMIN, SYS_PTRACE, ...) — the VM is the boundary, and all
-#   writes that matter go to /opt/data anyway.
+# - Runs unprivileged as the image's own user (10000); no RuntimeClass, no
+#   privileged container. The one root step is the `bootstrap` init container.
 # - Recreate: single writer on the SQLite stores under /opt/data (NFS-backed
 #   PVC has no attach semantics to serialize a RollingUpdate surge pod).
-# - Image = vetted dependency toolkit only (see the overlay pin); the executed
-#   code is always the PVC checkout, never the image's /opt/hermes copy.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,26 +17,96 @@ spec:
     type: Recreate
   template:
     spec:
-      runtimeClassName: kata
-      # Make the pause container PID 1 of the pod sandbox: it reaps orphaned
-      # children (MCP stdio subprocesses, git, ...) the gateway spawns
-      # (the image's own tini is unusable here — see entrypoint.sh).
-      shareProcessNamespace: true
-      serviceAccountName: hermes-agent
+      # Container-default seccomp profile (kubectl's own default is
+      # Unconfined); the image was verified under exactly this profile.
       securityContext:
-        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 10000
+        runAsGroup: 10000
+      serviceAccountName: hermes-agent
+      initContainers:
+        # Root, once per boot, for the two things that cannot run as 10000.
+        # Braceless $VAR on purpose: Flux substitution rewrites ${VAR} patterns
+        # in manifest content (rule in the librepod-app skill).
+        - name: bootstrap
+          image: nousresearch/hermes-agent
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              # chown (CHOWN), write through the volume's old ownership
+              # (DAC_OVERRIDE, FOWNER), drop to the hermes user (SETUID, SETGID)
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              # 1) One-time ownership fix. Volumes written by the earlier
+              #    root-running launcher are root-owned down to a mode-0600 .env.
+              #    /opt/data's own ownership is the "done" marker: it is changed
+              #    LAST, so an interrupted or failed fix just runs again (and
+              #    costs one stat per boot once done; a fresh volume trips it once
+              #    on an empty directory). The walk is a separate step from the
+              #    chown so a failed find is not masked by the pipe; chown runs
+              #    in parallel because each file is a few synchronous round
+              #    trips on NFS.
+              if [ "$(stat -c %u /opt/data)" != 10000 ]; then
+                find /opt/data -mindepth 1 -xdev ! -uid 10000 -print0 > /tmp/ownership-fix.list
+                if [ -s /tmp/ownership-fix.list ]; then
+                  echo "[librepod] fixing ownership of /opt/data (one-time; minutes on an NFS volume with many files)"
+                fi
+                xargs -0 -r -P 16 -n 64 chown -h 10000:10000 < /tmp/ownership-fix.list
+                chown -h 10000:10000 /opt/data
+              fi
+              # 2) Upstream's own container bootstrap — the script the image's
+              #    entrypoint runs before any service: seeds the home, migrates
+              #    config.yaml for this image, refreshes dependency generations,
+              #    installs default plugins, syncs bundled skills. It has to run
+              #    as root: upstream wraps the migrate/refresh/plugins steps in
+              #    s6-setuidgid, which fails for a non-root PID 1 (those three
+              #    are then skipped with a warning in the main container).
+              #    PATH prefix as in docker/entrypoint-dispatch.sh.
+              export PATH="/command:/package/admin/s6/command:$PATH"
+              /opt/hermes/docker/stage2-hook.sh
+              # 3) The gateway Webapp reads its listener settings from
+              #    config.yaml on the volume only — upstream has no env
+              #    override for them — so pin what the ingress route and the
+              #    SSOClient redirect URI expect.
+              if [ "$DASHBOARD_ENABLED" = false ]; then enabled=false; else enabled=true; fi
+              hermes_cli() { s6-setuidgid hermes /opt/hermes/.venv/bin/hermes config set "$@"; }
+              hermes_cli webapp.enabled "$enabled"
+              hermes_cli webapp.host 0.0.0.0
+              hermes_cli webapp.port 9120
+              hermes_cli webapp.public_url "$LIBREPOD_WEBAPP_PUBLIC_URL"
+              #    TRUSTED_PROXIES is a comma-separated list; hermes wants a
+              #    YAML list, quoted so an entry can never parse as a number.
+              proxies=$(printf '%s' "$TRUSTED_PROXIES" | tr ',' '\n' \
+                | sed '/^[[:space:]]*$/d; s/[[:space:]]//g; s/.*/"&"/' | paste -sd, -)
+              hermes_cli dashboard.trusted_proxies "[$proxies]"
+          envFrom:
+            - configMapRef:
+                name: hermes-agent
+            - secretRef:
+                name: hermes-agent-settings
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
       containers:
         - name: hermes-agent
           image: nousresearch/hermes-agent
           imagePullPolicy: IfNotPresent
-          # Full root inside the VM, not just uid 0 with the default container
-          # capabilities (see the runAsUser note above).
           securityContext:
-            privileged: true
-          command: ["/bin/sh", "/launcher/entrypoint.sh"]
+            runAsNonRoot: true
+          # Arguments for the image's ENTRYPOINT: `hermes gateway run`, under
+          # s6 supervision. Not a custom command.
+          args: ["gateway", "run"]
           ports:
             - name: http
-              containerPort: 9119   # hermes dashboard (web management UI)
+              containerPort: 9120   # gateway Webapp (web management UI)
           env:
             # client_id provisioned by casdoor-sso-controller (public PKCE
             # client, no secret — see overlays/librepod/ssoclient.yaml).
@@ -66,14 +130,17 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /opt/data
-            - name: launcher
-              mountPath: /launcher
+            # Cluster-sentinel operating notes, read as project context (the
+            # gateway's working directory is HERMES_HOME). Platform-owned:
+            # per-user notes go in AGENTS.override.md next to it, which wins.
+            - name: operating-notes
+              mountPath: /opt/data/AGENTS.md
+              subPath: AGENTS.md
               readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: hermes-agent-data
-        - name: launcher
+        - name: operating-notes
           configMap:
-            name: hermes-agent-launcher
-            defaultMode: 0755
+            name: hermes-agent-operating-notes

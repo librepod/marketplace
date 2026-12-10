@@ -1,9 +1,9 @@
-# Declares the hermes dashboard OIDC client. The casdoor-sso-controller
+# Declares the hermes Webapp OIDC client. The casdoor-sso-controller
 # reconciles this into a Casdoor Application (owner/name = admin/hermes-agent)
 # and writes clientId into Secret/hermes-agent-sso in THIS namespace; the
 # Deployment reads it via secretKeyRef.
 #
-# hermes authenticates the dashboard as a PUBLIC PKCE client (no client
+# hermes authenticates the Webapp as a PUBLIC PKCE client (no client
 # secret) and verifies the ID token itself:
 #   - tokenFormat JWT-Standard: Casdoor doubles its access-token JWT as the
 #     id_token; JWT-Standard makes that JWT carry the iss/aud/sub claims
