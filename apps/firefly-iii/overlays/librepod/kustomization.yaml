@@ -16,7 +16,7 @@ images:
 - name: postgres
   newTag: 18.6-alpine3.24
 - name: curlimages/curl
-  newTag: 8.23.0
+  newTag: 8.24.0
 
 # Multi-doc patch files must not carry `target:` (kustomize refuses); each
 # document matches its PVC by name.
