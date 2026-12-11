@@ -6,7 +6,7 @@ spec:
   displayName: "VPN client routing (sing-box)"
   description: "Routes the TCP and UDP traffic your VPN clients send through the tunnel via sing-box, so they keep a single WireGuard connection while you decide per connection where it exits — by site, country, DNS or SNI; for example some services through an upstream VPN exit, everything else direct. Decisions happen on the device, so clients need no change. Only traffic arriving from VPN clients is routed (IPv4 only; ping is not), and the app's own traffic is left alone."
   # renovate: datasource=docker depName=ghcr.io/sagernet/sing-box
-  version: "v1.14.4"
+  version: "v1.14.9"
   group: network
   kind: patch
   settings:
