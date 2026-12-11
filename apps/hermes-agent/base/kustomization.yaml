@@ -13,9 +13,6 @@ configMapGenerator:
 - name: hermes-agent
   envs:
   - hermes-agent.env
-- name: hermes-agent-operating-notes
-  files:
-  - AGENTS.md
 
 resources:
 - namespace.yaml

@@ -12,8 +12,9 @@
 #                   the image's own `hermes` comes first on PATH)
 #   source-checks/, install_id, .install_id.lock,
 #   .hermes-update-in-progress.lock   its self-updater's bookkeeping
-#   workspace/AGENTS.md   the old operating notes (now a read-only mount at
-#                   /opt/data/AGENTS.md)
+#   workspace/AGENTS.md   that launcher's operating notes; nothing reads them
+#                   now, and they describe a root-in-a-VM agent that no
+#                   longer exists
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

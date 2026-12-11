@@ -76,17 +76,25 @@ spec:
               #    config.yaml on the volume only — upstream has no env
               #    override for them — so pin what the ingress route and the
               #    SSOClient redirect URI expect.
-              if [ "$DASHBOARD_ENABLED" = false ]; then enabled=false; else enabled=true; fi
+              #    printenv, not "$DASHBOARD_ENABLED": an omitted key must mean
+              #    enabled, not "unbound variable" under set -u.
+              if [ "$(printenv DASHBOARD_ENABLED)" = false ]; then enabled=false; else enabled=true; fi
               hermes_cli() { s6-setuidgid hermes /opt/hermes/.venv/bin/hermes config set "$@"; }
-              hermes_cli webapp.enabled "$enabled"
-              hermes_cli webapp.host 0.0.0.0
-              hermes_cli webapp.port 9120
-              hermes_cli webapp.public_url "$LIBREPOD_WEBAPP_PUBLIC_URL"
+              #    Non-fatal on purpose: `config set` exits 1 on a config.yaml it
+              #    cannot parse (a bad edit saved from the Web UI). The gateway's
+              #    own loader recovers from such a file (warns, runs on defaults),
+              #    so a failed pin must not crash-loop the init container and take
+              #    the bot down together with the Web UI.
+              pin() { hermes_cli "$@" || echo "[librepod] warning: could not set $1 — is config.yaml valid? Starting on upstream defaults" >&2; }
+              pin webapp.enabled "$enabled"
+              pin webapp.host 0.0.0.0
+              pin webapp.port 9120
+              pin webapp.public_url "$LIBREPOD_WEBAPP_PUBLIC_URL"
               #    TRUSTED_PROXIES is a comma-separated list; hermes wants a
               #    YAML list, quoted so an entry can never parse as a number.
               proxies=$(printf '%s' "$TRUSTED_PROXIES" | tr ',' '\n' \
                 | sed '/^[[:space:]]*$/d; s/[[:space:]]//g; s/.*/"&"/' | paste -sd, -)
-              hermes_cli dashboard.trusted_proxies "[$proxies]"
+              pin dashboard.trusted_proxies "[$proxies]"
           envFrom:
             - configMapRef:
                 name: hermes-agent
@@ -130,17 +138,25 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /opt/data
-            # Cluster-sentinel operating notes, read as project context (the
-            # gateway's working directory is HERMES_HOME). Platform-owned:
-            # per-user notes go in AGENTS.override.md next to it, which wins.
-            - name: operating-notes
-              mountPath: /opt/data/AGENTS.md
-              subPath: AGENTS.md
-              readOnly: true
+          # /api/health is upstream's public liveness route (no session needed;
+          # /health is behind the sign-in gate). A shell probe rather than
+          # httpGet: with the Web UI disabled (DASHBOARD_ENABLED=false) the
+          # listener moves to a loopback ephemeral port and nothing listens on
+          # 9120, which an httpGet probe would read as never-Ready.
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "[ \"$(printenv DASHBOARD_ENABLED)\" = false ] || curl -fsS --max-time 3 http://127.0.0.1:9120/api/health"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Only a listener that stopped answering for this long is a wedge; a
+          # slow boot or a long turn must never trip it.
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "[ \"$(printenv DASHBOARD_ENABLED)\" = false ] || curl -fsS --max-time 3 http://127.0.0.1:9120/api/health"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 10
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: hermes-agent-data
-        - name: operating-notes
-          configMap:
-            name: hermes-agent-operating-notes
