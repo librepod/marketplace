@@ -14,7 +14,7 @@ resources:
 # PR.
 images:
 - name: nousresearch/hermes-agent
-  newTag: "v1.0.0"
+  newTag: "v1.0.2"
 
 patches:
 - path: ./patch-storage-class.yaml
