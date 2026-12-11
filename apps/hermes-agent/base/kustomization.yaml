@@ -13,10 +13,15 @@ configMapGenerator:
 - name: hermes-agent
   envs:
   - hermes-agent.env
+# The managed-scope config overlay + the script that renders it; mounted by
+# the render-config init container only.
+- name: hermes-agent-managed
+  files:
+  - config.yaml
+  - merge-config.py
 
 resources:
 - namespace.yaml
-- serviceaccount.yaml
 - pvc.yaml
 - service.yaml
 - deployment.yaml

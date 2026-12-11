@@ -45,6 +45,11 @@ spec:
         description: "Default LLM provider key (openrouter.ai/keys) — one key, 300+ models; the provider is auto-detected from it. Or skip this and pass another provider's key as a custom variable (e.g. GLM_API_KEY for z.ai, DEEPSEEK_API_KEY)."
         sensitive: true
         required: false
+      - name: CONFIG_YAML
+        label: "Hermes config overrides (YAML)"
+        description: "Advanced. Hermes config.yaml settings applied on top of the agent's own config each time the app starts (mappings merge, everything else replaces) and locked there: the Web UI and hermes itself cannot change them, so remove a setting here to hand it back. Example for a cluster whose pod CIDR is not 10.42.0.0/16: dashboard: {trusted_proxies: [192.168.0.0/16]}. The Webapp's own webapp settings are managed by LibrePod and ignored here. May break the app; anything Hermes rejects as invalid YAML stops it from starting."
+        type: text
+        required: false
 
   dependencies:
     required:
@@ -95,9 +100,8 @@ spec:
         interval: 1h
         retryInterval: 2m
         # Sized for the slowest legitimate convergence: a 3 GB image pull, then
-        # the bootstrap init container — upstream's own first-boot plugin pass
-        # is bounded at 5 min, and a volume written by the earlier launcher gets
-        # a one-time ownership fix that walks every file (minutes on NFS).
+        # upstream's first boot on an empty volume (seeding, dependencies, and
+        # a default-plugin pass that upstream bounds at 5 min).
         timeout: 30m
         sourceRef:
           kind: OCIRepository

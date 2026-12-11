@@ -1,0 +1,26 @@
+# LibrePod's overlay for the Hermes "managed scope" (HERMES_MANAGED_DIR in the
+# .env): hermes deep-merges it over the agent's own config.yaml on the data
+# volume, and pins every key in it (the Web UI and `hermes config set` cannot
+# change them). The render-config init container writes the result of this
+# file with the user's CONFIG_YAML install setting merged over it (except the
+# webapp block, which stays as written here).
+webapp:
+  # The Web UI. Its address is the OAuth callback base (it must equal the
+  # SSOClient redirect URI) and puts the host on the Webapp's allowlist; the
+  # sign-in gate engages on its own from the non-loopback bind.
+  enabled: true
+  host: 0.0.0.0   # the ingress proxy is another pod: the loopback default is unreachable from it
+  port: 9120
+  public_url: https://hermes.${BASE_DOMAIN:=libre.pod}
+dashboard:
+  # Reverse proxies whose X-Forwarded-Proto / X-Forwarded-For the Webapp
+  # honours: behind them it sees https and issues Secure cookies. The ingress
+  # proxy is an in-cluster pod, so the cluster's pod CIDR (k3s default) covers
+  # it. A cluster with a different pod CIDR overrides this in CONFIG_YAML.
+  trusted_proxies:
+    - "10.42.0.0/16"
+database:
+  # The data volume is an NFS share: in WAL mode every shared-memory lock is a
+  # network round trip and concurrent writers risk corrupting the store. The
+  # rollback journal is upstream's own setting for network filesystems.
+  journal_mode: delete

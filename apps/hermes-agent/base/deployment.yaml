@@ -1,12 +1,13 @@
-# Stock upstream image, no custom launcher: the pod runs the image's own
-# entrypoint (s6-overlay supervision tree) with `gateway run`, and the overlay's
-# image tag decides which Hermes runs — an app update is an image bump, like
-# every other marketplace app.
+# Stock upstream image, started the way `docker run` starts it: PID 1 is the
+# image's own s6 /init running as root. It runs upstream's container bootstrap
+# (volume ownership, config seeding and migration, dependency refresh, default
+# plugins), supervises the gateway, and drops every hermes process to the
+# image's unprivileged `hermes` user. Nothing here reimplements any of that;
+# the overlay's image tag decides which Hermes runs, so an app update is an
+# image bump like every other marketplace app.
 #
-# - Runs unprivileged as the image's own user (10000); no RuntimeClass, no
-#   privileged container. The one root step is the `bootstrap` init container.
-# - Recreate: single writer on the SQLite stores under /opt/data (NFS-backed
-#   PVC has no attach semantics to serialize a RollingUpdate surge pod).
+# Recreate: single writer on the SQLite stores under /opt/data (an NFS-backed
+# PVC has no attach semantics to serialize a RollingUpdate surge pod).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,99 +18,52 @@ spec:
     type: Recreate
   template:
     spec:
-      # Container-default seccomp profile (kubectl's own default is
-      # Unconfined); the image was verified under exactly this profile.
+      # The seccomp profile `docker run` applies (kubectl's own default is
+      # Unconfined).
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-        runAsUser: 10000
-        runAsGroup: 10000
-      serviceAccountName: hermes-agent
+      # The app talks to no Kubernetes API, and the agent runs arbitrary tool
+      # commands: no token in the pod.
+      automountServiceAccountToken: false
+      # No Kubernetes identity is used. Stated explicitly — on a live
+      # Deployment an unset serviceAccountName falls back to the previous
+      # value and the pruned ServiceAccount then fails every pod.
+      serviceAccountName: default
       initContainers:
-        # Root, once per boot, for the two things that cannot run as 10000.
-        # Braceless $VAR on purpose: Flux substitution rewrites ${VAR} patterns
-        # in manifest content (rule in the librepod-app skill).
-        - name: bootstrap
+        # Renders the config overlay hermes reads back as its "managed scope"
+        # (HERMES_MANAGED_DIR in the .env): this app's default config.yaml
+        # with the user's CONFIG_YAML install setting merged over it, so a
+        # setting saved later applies on the next pod start. The agent's own
+        # config.yaml on the data volume is never written to. App's image.
+        - name: render-config
           image: nousresearch/hermes-agent
           imagePullPolicy: IfNotPresent
-          securityContext:
-            runAsUser: 0
-            runAsGroup: 0
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-              # chown (CHOWN), write through the volume's old ownership
-              # (DAC_OVERRIDE, FOWNER), drop to the hermes user (SETUID, SETGID)
-              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              # 1) One-time ownership fix. Volumes written by the earlier
-              #    root-running launcher are root-owned down to a mode-0600 .env.
-              #    /opt/data's own ownership is the "done" marker: it is changed
-              #    LAST, so an interrupted or failed fix just runs again (and
-              #    costs one stat per boot once done; a fresh volume trips it once
-              #    on an empty directory). The walk is a separate step from the
-              #    chown so a failed find is not masked by the pipe; chown runs
-              #    in parallel because each file is a few synchronous round
-              #    trips on NFS.
-              if [ "$(stat -c %u /opt/data)" != 10000 ]; then
-                find /opt/data -mindepth 1 -xdev ! -uid 10000 -print0 > /tmp/ownership-fix.list
-                if [ -s /tmp/ownership-fix.list ]; then
-                  echo "[librepod] fixing ownership of /opt/data (one-time; minutes on an NFS volume with many files)"
-                fi
-                xargs -0 -r -P 16 -n 64 chown -h 10000:10000 < /tmp/ownership-fix.list
-                chown -h 10000:10000 /opt/data
-              fi
-              # 2) Upstream's own container bootstrap — the script the image's
-              #    entrypoint runs before any service: seeds the home, migrates
-              #    config.yaml for this image, refreshes dependency generations,
-              #    installs default plugins, syncs bundled skills. It has to run
-              #    as root: upstream wraps the migrate/refresh/plugins steps in
-              #    s6-setuidgid, which fails for a non-root PID 1 (those three
-              #    are then skipped with a warning in the main container).
-              #    PATH prefix as in docker/entrypoint-dispatch.sh.
-              export PATH="/command:/package/admin/s6/command:$PATH"
-              /opt/hermes/docker/stage2-hook.sh
-              # 3) The gateway Webapp reads its listener settings from
-              #    config.yaml on the volume only — upstream has no env
-              #    override for them — so pin what the ingress route and the
-              #    SSOClient redirect URI expect. Platform-owned: upstream has
-              #    no env var for any of these, and a change made to one in
-              #    the Web UI's config page is rewritten on the next boot.
-              hermes_cli() { s6-setuidgid hermes /opt/hermes/.venv/bin/hermes config set "$@"; }
-              #    Non-fatal on purpose: `config set` exits 1 on a config.yaml it
-              #    cannot parse (a bad edit saved from the Web UI). The gateway's
-              #    own loader recovers from such a file (warns, runs on defaults),
-              #    so a failed pin must not crash-loop the init container and take
-              #    the bot down together with the Web UI.
-              pin() { hermes_cli "$@" || echo "[librepod] warning: could not set $1 — is config.yaml valid? Starting on upstream defaults" >&2; }
-              pin webapp.enabled true
-              pin webapp.host 0.0.0.0
-              pin webapp.port 9120
-              pin webapp.public_url "$LIBREPOD_WEBAPP_PUBLIC_URL"
-              #    TRUSTED_PROXIES is a comma-separated list; hermes wants a
-              #    YAML list, quoted so an entry can never parse as a number.
-              proxies=$(printf '%s' "$TRUSTED_PROXIES" | tr ',' '\n' \
-                | sed '/^[[:space:]]*$/d; s/[[:space:]]//g; s/.*/"&"/' | paste -sd, -)
-              pin dashboard.trusted_proxies "[$proxies]"
-          envFrom:
-            - configMapRef:
-                name: hermes-agent
-            - secretRef:
-                name: hermes-agent-settings
+          command:
+            - /opt/hermes/.venv/bin/python
+            - /etc/librepod/merge-config.py
+            - /etc/librepod/config.yaml
+            - /etc/hermes-managed/config.yaml
+          env:
+            # Unset (not empty) when the install left the question empty.
+            - name: CONFIG_YAML
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-agent-settings
+                  key: CONFIG_YAML
+                  optional: true
           volumeMounts:
-            - name: data
-              mountPath: /opt/data
+            - name: managed-defaults
+              mountPath: /etc/librepod
+              readOnly: true
+            - name: managed
+              mountPath: /etc/hermes-managed
       containers:
         - name: hermes-agent
           image: nousresearch/hermes-agent
           imagePullPolicy: IfNotPresent
-          securityContext:
-            runAsNonRoot: true
-          # Arguments for the image's ENTRYPOINT: `hermes gateway run`, under
-          # s6 supervision. Not a custom command.
+          # Arguments for the image's own ENTRYPOINT: the supervised gateway.
+          # Not a custom command.
           args: ["gateway", "run"]
           ports:
             - name: http
@@ -135,14 +89,20 @@ spec:
               cpu: 250m
               memory: 1Gi
             limits:
-              memory: 3Gi
+              # Upstream recommends 2-4 GB; browser tools are the hungry part.
+              memory: 4Gi
           volumeMounts:
             - name: data
               mountPath: /opt/data
-          # Probes target the gateway's own API listener, not the Webapp: its
-          # /health needs no session and is served as long as the gateway
-          # runs, whereas the Webapp's port goes away when the Web UI is turned
-          # off in config.yaml (API_SERVER_HOST opens it — see the .env).
+            - name: managed
+              mountPath: /etc/hermes-managed
+              readOnly: true
+            # Chromium (the browser tools) needs shared memory; a pod's
+            # /dev/shm is 64 MiB otherwise. Upstream's advice is 1 GB.
+            - name: shm
+              mountPath: /dev/shm
+          # Probes target the gateway's own API listener: its /health needs no
+          # session and is served as long as the gateway runs.
           readinessProbe:
             httpGet:
               path: /health
@@ -162,3 +122,13 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: hermes-agent-data
+        - name: managed-defaults
+          configMap:
+            name: hermes-agent-managed
+        - name: managed
+          emptyDir: {}
+        # Counts toward the container's memory limit.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
