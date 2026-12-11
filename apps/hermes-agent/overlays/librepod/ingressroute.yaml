@@ -1,7 +1,7 @@
-# No oauth2-proxy middlewares: the dashboard speaks OIDC natively against
-# Casdoor (self-hosted provider — see SSOClient + HERMES_DASHBOARD_OIDC_* env).
-# Binding 0.0.0.0 engages hermes's fail-closed auth gate, so unauthenticated
-# traffic bounces to /login → Casdoor.
+# No oauth2-proxy middlewares: the Webapp speaks OIDC natively against Casdoor
+# (self-hosted provider — see SSOClient + HERMES_DASHBOARD_OIDC_* env). Its
+# non-loopback bind engages hermes's fail-closed sign-in gate, so
+# unauthenticated traffic bounces to /login → Casdoor.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:

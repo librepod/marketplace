@@ -1,18 +1,13 @@
-# Sentinel harness. The marketplace/Flux owns ONLY what is in this file set;
-# the hermes-agent code itself lives on the data PVC and updates out-of-band
-# via `hermes update` (cron check + /update in chat) — never via image bumps.
+# Stock upstream image, started the way `docker run` starts it: PID 1 is the
+# image's own s6 /init running as root. It runs upstream's container bootstrap
+# (volume ownership, config seeding and migration, dependency refresh, default
+# plugins), supervises the gateway, and drops every hermes process to the
+# image's unprivileged `hermes` user. Nothing here reimplements any of that;
+# the overlay's image tag decides which Hermes runs, so an app update is an
+# image bump like every other marketplace app.
 #
-# - runtimeClassName kata: hardware-isolated micro-VM (RuntimeClass "kata" is
-#   created by the kata-containers app). Root inside the VM is not host root.
-# - runAsUser 0 + privileged: hermes has full root on its own machine. The
-#   installer and `hermes update` manage distro packages (libatomic etc.) as
-#   root, and privileged adds what the default capability set withholds
-#   (SYS_ADMIN, NET_ADMIN, SYS_PTRACE, ...) — the VM is the boundary, and all
-#   writes that matter go to /opt/data anyway.
-# - Recreate: single writer on the SQLite stores under /opt/data (NFS-backed
-#   PVC has no attach semantics to serialize a RollingUpdate surge pod).
-# - Image = vetted dependency toolkit only (see the overlay pin); the executed
-#   code is always the PVC checkout, never the image's /opt/hermes copy.
+# Recreate: single writer on the SQLite stores under /opt/data (an NFS-backed
+# PVC has no attach semantics to serialize a RollingUpdate surge pod).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,26 +18,58 @@ spec:
     type: Recreate
   template:
     spec:
-      runtimeClassName: kata
-      # Make the pause container PID 1 of the pod sandbox: it reaps orphaned
-      # children (MCP stdio subprocesses, git, ...) the gateway spawns
-      # (the image's own tini is unusable here — see entrypoint.sh).
-      shareProcessNamespace: true
-      serviceAccountName: hermes-agent
+      # The seccomp profile `docker run` applies (kubectl's own default is
+      # Unconfined).
       securityContext:
-        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+      # The app talks to no Kubernetes API, and the agent runs arbitrary tool
+      # commands: no token in the pod.
+      automountServiceAccountToken: false
+      # No Kubernetes identity is used. Stated explicitly — on a live
+      # Deployment an unset serviceAccountName falls back to the previous
+      # value and the pruned ServiceAccount then fails every pod.
+      serviceAccountName: default
+      initContainers:
+        # Renders the config overlay hermes reads back as its "managed scope"
+        # (HERMES_MANAGED_DIR in the .env): this app's default config.yaml
+        # with the user's CONFIG_YAML install setting merged over it, so a
+        # setting saved later applies on the next pod start. The agent's own
+        # config.yaml on the data volume is never written to. App's image.
+        - name: render-config
+          image: nousresearch/hermes-agent
+          imagePullPolicy: IfNotPresent
+          command:
+            - /opt/hermes/.venv/bin/python
+            - /etc/librepod/merge-config.py
+            - /etc/librepod/config.yaml
+            - /etc/hermes-managed/config.yaml
+          env:
+            # Unset (not empty) when the install left the question empty.
+            - name: CONFIG_YAML
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-agent-settings
+                  key: CONFIG_YAML
+                  optional: true
+          volumeMounts:
+            - name: managed-defaults
+              mountPath: /etc/librepod
+              readOnly: true
+            - name: managed
+              mountPath: /etc/hermes-managed
       containers:
         - name: hermes-agent
           image: nousresearch/hermes-agent
           imagePullPolicy: IfNotPresent
-          # Full root inside the VM, not just uid 0 with the default container
-          # capabilities (see the runAsUser note above).
-          securityContext:
-            privileged: true
-          command: ["/bin/sh", "/launcher/entrypoint.sh"]
+          # Arguments for the image's own ENTRYPOINT: the supervised gateway.
+          # Not a custom command.
+          args: ["gateway", "run"]
           ports:
             - name: http
-              containerPort: 9119   # hermes dashboard (web management UI)
+              containerPort: 9120   # gateway Webapp (web management UI)
+            - name: api
+              containerPort: 8642   # gateway's API listener (probes; not in the Service)
           env:
             # client_id provisioned by casdoor-sso-controller (public PKCE
             # client, no secret — see overlays/librepod/ssoclient.yaml).
@@ -62,18 +89,46 @@ spec:
               cpu: 250m
               memory: 1Gi
             limits:
-              memory: 3Gi
+              # Upstream recommends 2-4 GB; browser tools are the hungry part.
+              memory: 4Gi
           volumeMounts:
             - name: data
               mountPath: /opt/data
-            - name: launcher
-              mountPath: /launcher
+            - name: managed
+              mountPath: /etc/hermes-managed
               readOnly: true
+            # Chromium (the browser tools) needs shared memory; a pod's
+            # /dev/shm is 64 MiB otherwise. Upstream's advice is 1 GB.
+            - name: shm
+              mountPath: /dev/shm
+          # Probes target the gateway's own API listener: its /health needs no
+          # session and is served as long as the gateway runs.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: api
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Only a gateway that stopped answering for this long is a wedge; a
+          # slow boot or a long turn must never trip it.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: api
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 10
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: hermes-agent-data
-        - name: launcher
+        - name: managed-defaults
           configMap:
-            name: hermes-agent-launcher
-            defaultMode: 0755
+            name: hermes-agent-managed
+        - name: managed
+          emptyDir: {}
+        # Counts toward the container's memory limit.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
