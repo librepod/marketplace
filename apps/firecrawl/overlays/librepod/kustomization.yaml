@@ -9,7 +9,7 @@ resources:
 
 images:
 - name: ghcr.io/firecrawl/firecrawl
-  newTag: "2.11.162" # renovate: datasource=docker depName=ghcr.io/firecrawl/firecrawl
+  newTag: "2.11.948" # renovate: datasource=docker depName=ghcr.io/firecrawl/firecrawl
 # playwright-service and nuq-postgres are only ever published as :latest
 # (rebuilt on every upstream push to main) — digest-pinned for
 # reproducibility; renovate refreshes the digests.
@@ -18,7 +18,7 @@ images:
   digest: sha256:227ce3d8059173925a5a0697c63a1e947662cca934a609151651f578774edd5d
 - name: ghcr.io/firecrawl/nuq-postgres
   # renovate: datasource=docker depName=ghcr.io/firecrawl/nuq-postgres
-  digest: sha256:d719b36160eac2fcbe16dc7e7360ddb9c82c40ea5da183d07bf4a755c6a0b2ae
+  digest: sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5
 - name: valkey/valkey
   newTag: 8.1-alpine # renovate: datasource=docker depName=valkey/valkey
 - name: rabbitmq
