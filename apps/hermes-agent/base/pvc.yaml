@@ -1,7 +1,6 @@
-# Holds the ENTIRE persistent environment: the hermes managed source checkout
-# (code + git history), PM tool store (Python/Node generations), sessions,
-# self-created skills, memory, and config.yaml. ~4 GiB after first install;
-# 10 Gi leaves room for the agent to grow tools and skills for years.
+# Holds all of Hermes's persistent state — config.yaml, .env, sessions, skills,
+# memory, cron jobs, plugins and the agent's tool installs. The stock image
+# owns its layout; this app only mounts it. 10 Gi leaves room for it to grow.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

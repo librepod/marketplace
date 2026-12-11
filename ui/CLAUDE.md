@@ -11,13 +11,13 @@ repo; `git` root is `../`). It does **not** run kubectl against the cluster duri
 it commits to the app-store git repo (`flux/user-apps`, hosted by the on-cluster Gogs by
 default) and lets FluxCD reconcile.
 
-Read the parent `marketplace/CLAUDE.md` for cluster/GitOps conventions. The authoritative
-design spec is `../docs/marketplace-for-self-hosted-apps-design.md` §5 — **but the code
-diverges from it in several places (see "Spec vs. implementation" below); code is truth.**
+Read the parent `marketplace/CLAUDE.md` for cluster/GitOps conventions. The original design
+spec was removed as obsolete, so **code is truth** (see "Code is the reference" below);
+decision records live in `../docs/DECISIONS_LOG.md`.
 
 ## Monorepo Layout
 
-npm workspaces, three packages:
+npm workspaces, four packages — the three below plus `packages/e2e` (the Playwright suites):
 
 - **`packages/server`** (`@librepod/server`) — NestJS 11 API (CommonJS, SWC builder). Also
   serves the built client as static files in production.
@@ -69,9 +69,9 @@ typecheck script — `nest build` is the compile gate.
 ## E2E (browser, Playwright — Tier 1)
 
 Browser-driven e2e lives in `packages/e2e`. It builds the client+server, brings up a **real
-`gogs/gogs` container** seeded from the repo's `gogs-init.zip` backup-restore (the same
-mechanism as `apps/gogs/components/repo-init`), and drives the prod-like Nest server with
-Chromium. No cluster, no real GHCR — fully hermetic.
+`gogs/gogs` container** seeded at runtime by `packages/e2e/support/gogs/seed.sh` (the `gogs-seed`
+one-shot: a `flux` admin, the `user-apps` repo, an empty root `kustomization.yaml`), and
+drives the prod-like Nest server with Chromium. No cluster, no real GHCR — fully hermetic.
 
 ```bash
 npm run test:e2e:ui                                       # full run (build → Gogs → Playwright → teardown)
@@ -117,12 +117,8 @@ Conventions and gotchas:
   `app-card-skeleton`. Page objects live in `packages/e2e/support/pages`.
 - **`/api/apps` and `/api/installed` return bare `CatalogApp[]` arrays**, not `{ apps: [...] }`
   (the client defends with `json.apps ?? json`).
-- **CI:** `.github/workflows/ui-e2e.yaml` runs Tier 1 on every PR touching `ui/**`. Roll it
-  out non-required first, then flip to a required status check once green.
-- **Bug found by this suite:** `GogsService.getInstalledAppNames` only stripped a trailing
-  slash, leaving the `apps/` prefix from root-kustomization entries — so installs were never
-  detected. Both the bug and its service are gone since #182 (the installed set is now
-  directory names under `apps/`), but it is why that path has e2e coverage at all.
+- **CI:** `.github/workflows/ui-e2e.yaml` runs Tier 1 on every PR touching `ui/**`. It is
+  advisory: not a required status check.
 - **SPA fallback already works:** `@nestjs/serve-static` v5 serves `index.html` for unmatched
   non-API routes, so deep-link reload does not 404 and no `connect-history-api-fallback` is
   needed.
@@ -172,7 +168,8 @@ Gotchas / deviations from the original plan:
 - **flux-operator and flux-instance must bump in lockstep** (currently **0.57.0** in
   `clusters/librepod-k3d/bootstrap/`): an operator/CRD patch skew silently prevents Flux
   controllers from starting. The Tier 2 suite is statically validated (configs valid, orchestrator
-  `bash -n` clean, Playwright lists all 4 tests, selectors checked against the client source).
+  `bash -n` clean, Playwright lists every spec under `tests/cluster-level/`, selectors
+  checked against the client source).
   Background: [#48](https://github.com/librepod/marketplace/issues/48).
 
 ## Architecture
@@ -227,6 +224,11 @@ Degradation is layered, and the distinction matters:
   `spec` section merge-patched with `max(spec, status.handled)+1` and the `resourceVersion` (one retry on
   409); answer is the fresh `DeviceInfo`. install/power are refused (409) while the device isn't reporting.
 - `GET /api/health` → Terminus liveness (empty checks array).
+- `GET /api/auth/login` → 302 to Casdoor, with a random `state` nonce that must come back
+  (double-submitted in a short-lived cookie). `/api/auth/callback` exchanges the code and sets
+  the HMAC session cookie (`SessionService`: stateless, no revocation list). `/api/auth/logout`
+  clears it and redirects back to login; `GET /api/me` returns the signed-in user's public
+  fields (`sub`, `name`, `email`).
 
 ### Install flow (`InstalledService.install`, behind an `async-mutex`)
 1. Validate app exists in catalog and has `templates`.
@@ -272,9 +274,8 @@ and a reinstall on surviving NFS data must reuse them).
 `kustomization.yaml`, so Flux never saw an entry naming a directory that did not exist yet.
 There is no root file and no second write, so atomicity comes from the commit instead.
 
-Uninstall is the true mirror now: `removeApp` **deletes the whole `apps/<name>/`
-directory** in one commit. Pre-#182 it only edited the root file and left the files behind,
-because the provider's contents API has no DELETE route.
+Uninstall mirrors install: `removeApp` **deletes the whole `apps/<name>/` directory** in one
+commit.
 
 ### First-run onboarding (`src/onboarding/`)
 
@@ -443,6 +444,14 @@ Restart / Users) marked with `SoonTag`. All status dots read from the single
 | `OPENBAO_KV_MOUNT` | `secret` | KV v2 mount holding one settings entry per app at `<name>` (cluster mount is `apps`, so `apps/<name>`) |
 | `OPENBAO_SA_TOKEN_PATH` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | ServiceAccount JWT used for the login |
 | `OPENBAO_TOKEN` | (empty) | **test seam only** (Tier 1's dev-mode OpenBao): a static token that skips the Kubernetes login. Never set it in cluster manifests |
+| `SESSION_SECRET` | (none) | HMAC key for the session cookie. Required: unset, or equal to the committed default, throws at boot. In cluster the `bootstrap-session-secret` Job generates it |
+| `SESSION_COOKIE_SECURE` | `true` | `false` opts out for local dev over plain HTTP |
+| `CASDOOR_ENDPOINT` | (none) | Casdoor OIDC endpoint for sign-in. All five `CASDOOR_*` are required together: `CasdoorService` is an unconditional provider, so the server throws at boot if any is unset |
+| `CASDOOR_CLIENT_ID` | (none) | OIDC application client ID |
+| `CASDOOR_CLIENT_SECRET` | (none) | OIDC application client secret |
+| `CASDOOR_ORG_NAME` | (none) | Casdoor organization (`librepod` in the onboarding admin service) |
+| `CASDOOR_APP_NAME` | (none) | Casdoor application (`marketplace-ui` in the onboarding admin service) |
+| `SYSTEM_APPS_OVERRIDE` | (empty) | **test seam only** (Tier 1): JSON `[{name, kustomization}]` replacing the discovered set |
 | `KUBERNETES_SERVICE_HOST` | — | presence switches FluxStatusService to in-cluster config |
 
 The transport is **`http(s)` only** — an `ssh://` remote is rejected at resolution rather
@@ -452,11 +461,10 @@ There is no `.env` file committed; `ConfigModule` reads `process.env` directly.
 
 ## Conventions & gotchas
 
-- **Spec vs. implementation.** The design doc §5 describes the installer *generating* full
-  Flux manifests and REST endpoints like `GET /api/catalog` / `POST /api/apps/install`. The
-  real code *renders templates baked into `catalog.yaml`* and uses `GET /api/apps` /
-  `POST /api/apps/:name/install`. When the two disagree, follow the code; update the doc if
-  something is now intentional.
+- **Code is the reference.** The installer *renders templates baked into `catalog.yaml`* and
+  uses `GET /api/apps` / `POST /api/apps/:name/install`. There is no `/api/catalog` or
+  `/api/apps/install`. When an old doc or comment disagrees, follow the code; update the doc
+  if something is now intentional.
 - **Templates come from the catalog, not generated.** `app.templates.{source,release,secret,kustomization}`
   in `catalog.yaml` are the literal file bodies; the installer only does `${VAR}` substitution.
   To change an app's install shape, change its `metadata.yaml` `templates:` (upstream of the
@@ -479,7 +487,7 @@ There is no `.env` file committed; `ConfigModule` reads `process.env` directly.
   Preserve that `forwardRef` if you rewire these two modules or add a cross-dependency, or Nest
   fails to bootstrap with a circular-dependency error.
 - **Ticket IDs in comments** (e.g. `D-02`, `BACK-02`, `STAT-01`, `INST-03`, "Pitfall 3") trace
-  to the design doc / a decisions log, not to files in this dir.
+  to `../docs/DECISIONS_LOG.md` and the original design doc (since removed), not to files here.
 - **Testing pattern:** e2e tests point `CATALOG_PATH` at `test/fixtures/catalog.fixture.yaml`
   and `USER_APPS_GIT_URL` at a dead port so the app-store repo is "unreachable" — exercising
   the graceful-degradation path. Mirror this when adding e2e tests; don't hit real Gogs/k8s.

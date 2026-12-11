@@ -1,4 +1,4 @@
-# Fuses the LibrePod root CA into the pod's system CA bundle so the dashboard's
+# Fuses the LibrePod root CA into the pod's system CA bundle so the Webapp's
 # server-side OIDC calls (discovery, token exchange, JWKS) verify against the
 # private-CA-signed IdP. SSL_CERT_FILE (base .env) points the Python stack at
 # the merged file — it must be system CAs + root, never the root alone:
