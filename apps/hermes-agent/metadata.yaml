@@ -14,7 +14,7 @@ spec:
   # The Hermes release that runs — the overlay's images[].newTag. Renovate
   # moves both in one PR; that PR is the app update.
   # renovate: datasource=docker depName=nousresearch/hermes-agent
-  version: "1.0.0"
+  version: "1.0.2"
 
   source:
     type: oci-kustomize
