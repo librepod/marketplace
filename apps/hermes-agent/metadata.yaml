@@ -25,8 +25,9 @@ spec:
     # Open env passthrough — this is the primary behavior-tuning surface: any
     # environment variable from hermes's reference
     # (https://hermes-agent.nousresearch.com/docs/reference/environment-variables)
-    # can be set here (e.g. GLM_API_KEY for z.ai, OPENAI_API_KEY +
-    # OPENAI_BASE_URL to point at a litellm instance, HERMES_YOLO_MODE) and
+    # can be set here (e.g. GLM_API_KEY for z.ai, DEEPSEEK_API_KEY,
+    # OPENAI_API_KEY + OPENAI_BASE_URL to point at a litellm instance,
+    # HERMES_YOLO_MODE) and
     # takes effect on the next pod restart — no code reading required.
     allowCustom: true
     items:
@@ -41,16 +42,8 @@ spec:
         required: true
       - name: OPENROUTER_API_KEY
         label: "OpenRouter API key"
-        description: "Default LLM provider key (openrouter.ai/keys) — one key, 300+ models; the provider is auto-detected from it. Or skip this and pass another provider's key as a custom variable (e.g. GLM_API_KEY)."
+        description: "Default LLM provider key (openrouter.ai/keys) — one key, 300+ models; the provider is auto-detected from it. Or skip this and pass another provider's key as a custom variable (e.g. GLM_API_KEY for z.ai, DEEPSEEK_API_KEY)."
         sensitive: true
-        required: false
-      # Name kept from the standalone-dashboard era: the value is already
-      # stored for existing installs. It now toggles the gateway Webapp.
-      - name: DASHBOARD_ENABLED
-        label: "Enable web UI"
-        description: "Serve the Hermes web UI (chats, config, sessions, cron) at hermes.<your-domain>, secured by cluster SSO. Set false for a chat-only agent."
-        type: boolean
-        default: "true"
         required: false
 
   dependencies:
