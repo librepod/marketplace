@@ -6,7 +6,7 @@ spec:
   displayName: "VPN egress (sing-box)"
   description: "Runs a sing-box sidecar with the config you paste. Your config must include a proxy inbound (mixed/http/socks) on 127.0.0.1:11080 with no authentication — the app automatically gets HTTP_PROXY/HTTPS_PROXY pointed at it, with cluster-local traffic kept direct. It must not contain a tun inbound: the sidecar is unprivileged, so a tun config fails to start. Everything past the inbound (outbounds, selectors, route rules) is entirely yours."
   # renovate: datasource=docker depName=ghcr.io/sagernet/sing-box
-  version: "v1.14.4"
+  version: "v1.14.9"
   group: network
   kind: patch
   settings:
