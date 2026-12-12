@@ -11,7 +11,7 @@ spec:
 
   # renovate: datasource=docker depName=traefik
   # serge: notesRepo=traefik/traefik
-  version: "v3.7.13"
+  version: "v3.8.2"
 
   source:
     type: oci-kustomize
