@@ -23,13 +23,12 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      # The app talks to no Kubernetes API, and the agent runs arbitrary tool
-      # commands: no token in the pod.
-      automountServiceAccountToken: false
-      # No Kubernetes identity is used. Stated explicitly — on a live
+      # The cluster-observer identity (#187): the projected token can read
+      # cluster state and nothing else — no writes, no secrets, no exec. The
+      # rules are in base/serviceaccount.yaml. Stated explicitly: on a live
       # Deployment an unset serviceAccountName falls back to the previous
       # value and the pruned ServiceAccount then fails every pod.
-      serviceAccountName: default
+      serviceAccountName: hermes-agent
       initContainers:
         # Renders the config overlay hermes reads back as its "managed scope"
         # (HERMES_MANAGED_DIR in the .env): this app's default config.yaml
