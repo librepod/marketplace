@@ -24,5 +24,6 @@ resources:
 - namespace.yaml
 - pvc.yaml
 - service.yaml
+- serviceaccount.yaml
 - deployment.yaml
 - externalsecret.yaml
