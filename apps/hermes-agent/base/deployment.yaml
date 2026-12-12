@@ -109,8 +109,20 @@ spec:
               port: api
             periodSeconds: 10
             timeoutSeconds: 5
+          # The image's own bootstrap runs before the gateway exists and can
+          # outlast any liveness budget: on an NFS-backed volume its ownership
+          # repair and dependency refresh cost one RPC per file. Liveness is
+          # held until the gateway has answered once, so a slow start is never
+          # killed and restarted from zero. 30 min = the install timeout.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: api
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 180
           # Only a gateway that stopped answering for this long is a wedge; a
-          # slow boot or a long turn must never trip it.
+          # long turn must never trip it.
           livenessProbe:
             httpGet:
               path: /health
