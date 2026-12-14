@@ -35,6 +35,7 @@ networking problems) that static validation alone cannot find. Use cases:
   symlinks there are production devices; never point at them)
 - `flux` CLI available (enter `nix-shell shell.nix` if not installed)
 - `kubectl` and `jq` CLIs available
+- `uv` available — runs the skill's Python script and provides its `pyyaml` dependency
 - Gogs service running on the cluster (part of bootstrap, in `gogs` namespace)
 - Target app exists in `apps/<app-name>/metadata.yaml` (local checkout) **or**
   on a remote PR branch (see PR artifact mode below)
@@ -158,7 +159,7 @@ Generate Flux resources from the app's templates. Use the skill's
 `render-templates.py` script for deterministic rendering:
 
 ```bash
-python3 "$SKILL_DIR/scripts/render-templates.py" \
+uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" \
   --app <app-name> \
   --tag <oci-tag> \
   --base-domain librepod.dev \
@@ -334,7 +335,7 @@ If yes:
    the namespace does NOT delete the NFS folders (a reinstall would rebind to
    old data):
    ```bash
-   kubectl --kubeconfig "$KUBECONFIG" get pv -o json | python3 -c '
+   kubectl --kubeconfig "$KUBECONFIG" get pv -o json | uv run --no-project python -c '
    import json,sys
    for pv in json.load(sys.stdin)["items"]:
        cr = pv["spec"].get("claimRef",{})
@@ -392,8 +393,9 @@ If yes:
 ### Scripts
 These scripts live in the skill's own directory within the project:
 - **`$SKILL_DIR/scripts/render-templates.py`** — Extract and render metadata.yaml
-  templates with variable substitution and OCI tag override. Requires `pyyaml`
-  (`pip install pyyaml` or `nix-shell -p python3Packages.pyyaml`).
+  templates with variable substitution and OCI tag override. Run it through
+  `uv`, which provides its `pyyaml` dependency:
+  `uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" …`.
 - **`$SKILL_DIR/scripts/verify-app.sh`** — Run all verification checks and output
   structured results. Supports `--no-http` for apps without HTTP endpoints.
 

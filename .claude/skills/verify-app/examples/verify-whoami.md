@@ -35,7 +35,7 @@ No local changes to validate — testing existing app.
 ```bash
 SKILL_DIR="$(pwd)/.claude/skills/verify-app"
 
-python3 "$SKILL_DIR/scripts/render-templates.py" \
+uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" \
   --app whoami \
   --tag 1.10.1 \
   --base-domain librepod.dev \

@@ -4,11 +4,11 @@
 Extracts templates (source, release, secret, kustomization) from an app's
 metadata.yaml and renders them with variable substitution and OCI tag override.
 
-Requires: pyyaml (install via: pip install pyyaml, or nix-shell -p python3Packages.pyyaml)
+Requires: pyyaml — run through uv, which provides it (no install needed).
 
 Usage:
-    python3 render-templates.py --app whoami --tag pr-42 --base-domain librepod.dev
-    python3 render-templates.py --app vaultwarden --output-dir /tmp/verify-app
+    uv run --no-project --with pyyaml render-templates.py --app whoami --tag pr-42 --base-domain librepod.dev
+    uv run --no-project --with pyyaml render-templates.py --app vaultwarden --output-dir /tmp/verify-app
 """
 
 import argparse

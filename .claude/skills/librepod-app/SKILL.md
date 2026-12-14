@@ -22,7 +22,7 @@ The URL can point to anything useful — a Helm chart README, a self-hosting doc
 
 ### When a URL is provided
 
-1. **Fetch the page** using `curl defuddle.md/<url>` — defuddle.md is a markdown-fetching proxy that strips navigation, ads, and boilerplate from web pages, returning clean Markdown that's much easier to extract structured info from. Falls back to `WebFetch` if that fails.
+1. **Fetch the page** and read it as Markdown with navigation, ads, and boilerplate stripped — a reader tool or markdown-fetching proxy makes the structured info below much easier to extract. Use whatever fetch tool the environment provides; if the first one fails, fall back to `WebFetch`.
 2. **Extract** from the page:
    - App name and description
    - Container image name and available tags
@@ -184,7 +184,7 @@ labels:
 resources:
 - namespace.yaml
 - ocirepository.yaml
-- helmrepository.yaml   # Only if OCI repository not provided by the vendor 
+- helmrepository.yaml   # HTTP Helm repo instead of ocirepository.yaml — list exactly one of the two
 - helmrelease.yaml
 - pvc.yaml              # Only if needed
 ```
@@ -295,7 +295,6 @@ When using Option B, the chart version is not pinned in the base `HelmRepository
 
 ### `base/helmrelease.yaml` (Helm type)
 
-
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -311,13 +310,21 @@ spec:
     strategy:
       name: RetryOnFailure      # On failure: retry the upgrade after retryInterval
       retryInterval: 3m
-  chart:
-    spec:
-      chart: <chart-name>                              # The chart name in the Helm repository
-      sourceRef:
-        kind: HelmRepository                           # or OCIRepository (must match the source type above)
-        name: <app-name>-helm-charts
-      interval: 12h
+  # Chart source — exactly ONE of the two shapes below, matching the source file in base/.
+  #   OCI chart (Option A): a top-level chartRef. chart.spec.sourceRef does NOT accept
+  #   OCIRepository (helm-controller rejects it), and the chart name and version come
+  #   from the OCIRepository url + ref.tag, so nothing is repeated here.
+  chartRef:
+    kind: OCIRepository
+    name: <app-name>-helm-charts
+  #   HTTP Helm repo (Option B): use chart.spec instead of chartRef —
+  # chart:
+  #   spec:
+  #     chart: <chart-name>                            # The chart name in the Helm repository
+  #     sourceRef:
+  #       kind: HelmRepository
+  #       name: <app-name>-helm-charts
+  #     interval: 12h
   values:
     # Base/default Helm values go here — NEVER image.tag (see "Image versions"
     # under the patch-helmrelease.yaml section below)
@@ -466,7 +473,7 @@ The `name` field must match the actual PVC name. Even though the `target:` selec
 
 ### `overlays/librepod/patch-helmrelease.yaml` (Helm type)
 
-Strategic merge patch to add LibrePod-specific Helm values and optionally pin the chart version:
+Strategic merge patch to add LibrePod-specific Helm values, and — for HTTP Helm repos only — pin the chart version:
 
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -474,12 +481,15 @@ kind: HelmRelease
 metadata:
   name: <app-name>
 spec:
+  # Option B (HTTP Helm repo) only. An OCI chart is already pinned by ref.tag in
+  # base/ocirepository.yaml, and chartRef has no version field, so an OCI app
+  # carries no `chart:` block in this patch at all — only `values:`.
   chart:
     spec:
       chart: <chart-name>
       version: "<X.Y.Z>"                                 # Pin the EXACT chart version (required for HTTP Helm repos)
       sourceRef:
-        kind: HelmRepository                            # or OCIRepository — must match base source type
+        kind: HelmRepository
         name: <app-name>-helm-charts
       interval: 12h
   values:
