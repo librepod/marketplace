@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: homeassistant
+
+labels:
+- includeSelectors: true
+  includeTemplates: true
+  pairs:
+    app.kubernetes.io/name: homeassistant
+
+configMapGenerator:
+- name: homeassistant
+  envs:
+  - homeassistant.env
+  files:
+  - seed-config.py
+
+resources:
+- namespace.yaml
+- externalsecret.yaml
+- pvc.yaml
+- service.yaml
+- deployment.yaml

@@ -1,0 +1,98 @@
+# hostNetwork is what upstream documents for the container, and the only way
+# LAN discovery (mDNS, SSDP/UPnP), Wake-on-LAN and similar integrations find
+# anything: in cluster networking they silently find nothing. The cost: port
+# 8123 answers on the device's interfaces over plain HTTP, behind Home
+# Assistant's own login, as on any standard install; and one instance fits per
+# device. The ClusterIP Service stays so Traefik keeps routing to the app by
+# name (its endpoints become the node address).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homeassistant
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: homeassistant
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # Home Assistant needs up to 60 s to close its database; less leaves
+      # "Ended unfinished session" on the next start.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # Seeds first-start files on /config; skips whatever already exists.
+        # Same image as the app, so the overlay pins one version for both and
+        # the store it writes is the one this release reads. On each version
+        # bump re-run the script's self-check in the new image:
+        #   docker run --rm -v <this file>:/seed.py:ro <image> \
+        #     python3 /seed.py --selftest
+        - name: seed-config
+          image: ghcr.io/home-assistant/home-assistant
+          imagePullPolicy: IfNotPresent
+          command:
+            - python3
+            - /etc/homeassistant/seed-config.py
+          envFrom:
+            - configMapRef:
+                name: homeassistant
+          volumeMounts:
+            - name: seed
+              mountPath: /etc/homeassistant
+              readOnly: true
+            - name: config
+              mountPath: /config
+      containers:
+        - name: homeassistant
+          image: ghcr.io/home-assistant/home-assistant
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8123
+          envFrom:
+            - configMapRef:
+                name: homeassistant
+            # Settings Secret, DELIBERATE DEVIATION from the non-optional
+            # convention: this app asks nothing at install, so an install with
+            # no custom variables writes an EMPTY OpenBao entry. ESO maps an
+            # empty entry to "nothing to sync" and creates no Secret; a
+            # non-optional ref would block the container forever
+            # (CreateContainerConfigError) on a condition that never becomes
+            # true. Optional lets it boot; with custom variables set ESO
+            # creates the Secret and it still wins, last in envFrom.
+            - secretRef:
+                name: homeassistant-settings
+                optional: true
+          volumeMounts:
+            - name: config
+              mountPath: /config
+          # /manifest.json is served without authentication.
+          startupProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: seed
+          configMap:
+            name: homeassistant
+        - name: config
+          persistentVolumeClaim:
+            claimName: homeassistant-config

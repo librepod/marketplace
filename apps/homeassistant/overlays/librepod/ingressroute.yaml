@@ -1,0 +1,21 @@
+# No oauth2-proxy forward-auth, deliberately (SSO exception). Home Assistant
+# has no native OIDC and its accounts are local: the first is created in its
+# own onboarding. Its webhook triggers, local services and companion apps call
+# its API without the browser cookie forward-auth needs, so the standard
+# middlewares would break them while protecting nothing the app does not
+# already gate with its own login and IP banning.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: homeassistant
+spec:
+  entryPoints:
+  - web
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`homeassistant.${BASE_DOMAIN:=libre.pod}`)
+    priority: 1
+    services:
+    - name: homeassistant
+      port: 80
