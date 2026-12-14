@@ -48,7 +48,12 @@ The URL can point to anything useful — a Helm chart README, a self-hosting doc
 
 ### When no URL is provided
 
-Ask the user for: app name, image, port, storage needs, env vars, secrets needed.
+Creating a new app: ask the user for app name, image, port, storage needs, env
+vars, secrets needed.
+
+Auditing, fixing, or answering a question about an existing app: read
+`apps/<app-name>/` and go straight to the convention sections below — do not ask
+for image, port, or storage, and do not run the creation checklist.
 
 ---
 
@@ -1176,7 +1181,7 @@ Base deployment has `image: nginx` (no tag). Overlay sets `images[].newTag: 1.25
 
 ### Renovate marker — own line, with only comments between it and `version:`
 
-The marker is `# renovate: datasource=… depName=…` on its own line. The regex custom manager in `renovate.json5` tolerates *full comment lines* between it and `version:` and nothing else, and Renovate reads a non-match as "nothing to do" — no error, the bump silently becomes image-only and the catalog keeps the old version (#394, fixed by #409). So: put other hints (`# serge: notesRepo=…`, which the AI reviewer greps anywhere in the file) **above** the marker; never a key between the two; never two markers over one `version:`; never a marker after `version:` (the overlay `newTag: … # renovate:` style does not work in `metadata.yaml`). The layout 23 apps carry today — marker, `# serge:` line, `version:` — **is valid; leave it where it is** (reordering re-publishes 23 artifacts for a comment). Whether an app gets a marker at all is decided under "Image versions". `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on any marker Renovate cannot see; `validate-apps.yaml` runs it on every PR that touches one of its `paths:` filters (`apps/*/metadata.yaml`, `apps/*/{base,overlays,components}/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it.
+The marker is `# renovate: datasource=… depName=…` on its own line. The regex custom manager in `renovate.json5` tolerates *full comment lines* between it and `version:` and nothing else, and Renovate reads a non-match as "nothing to do" — no error, the bump silently becomes image-only and the catalog keeps the old version (#394, fixed by #409). So: put other hints (`# serge: notesRepo=…`, which the AI reviewer greps anywhere in the file) **above** the marker; never a key between the two; never two markers over one `version:`; never a marker after `version:` (the overlay `newTag: … # renovate:` style does not work in `metadata.yaml`). The layout most annotated apps carry — marker, `# serge:` line, `version:` — **is valid; leave it where it is** (reordering re-publishes 23 artifacts for a comment). Whether an app gets a marker at all is decided under "Image versions". `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on any marker Renovate cannot see; `validate-apps.yaml` runs it on every PR that touches one of its `paths:` filters (`apps/*/metadata.yaml`, `apps/*/{base,overlays,components}/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it.
 
 ```yaml
 # ❌ WRONG — a key between marker and version: Renovate sees no dependency here
@@ -1306,5 +1311,5 @@ If no, leave it running. Note that the namespace now exists on the cluster and F
 5. **Create overlay**: `kustomization.yaml` (with image tag or Helm patches), `ingressroute.yaml` (with `${BASE_DOMAIN:=libre.pod}` and SSO middlewares or native OIDC as appropriate), `patch-storage-class.yaml` (if PVC)
 6. **Create `metadata.yaml`**: fill AppDefinition, settings, dependencies (including oauth2-proxy or casdoor-sso-controller if needed), all three template blocks
 7. **Verify**: deploy to `librepod-dev` using the verification workflow above, confirm pods reach `Running`, ask user about cleanup
-8. **Commit and publish**: commit all files under `apps/<app-name>/` to a branch and push. The CI pipeline (`.github/workflows/publish-apps.yaml`) detects changes to any app with a `metadata.yaml` and automatically publishes two OCI artifact tags to GHCR: the version from `metadata.yaml` (e.g. `2.353.0`) and `latest`. Both are Cosign-signed. The app becomes installable from the marketplace once the artifacts are published.
+8. **Hand off**: report the new files under `apps/<app-name>/` and stop — commit, push and open a PR only when the user asks (`AGENTS.md`, conservative profile). Once pushed, `.github/workflows/publish-apps.yaml` publishes the Cosign-signed OCI artifact to GHCR: a PR publishes `pr-<number>` (for `verify-app`), a push to `master` publishes the `metadata.yaml` version and `latest`. The app becomes installable from the marketplace once the `master` artifacts are published (self-built apps: see "Self-built apps … have TWO versions" above).
 

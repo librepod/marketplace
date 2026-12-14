@@ -48,13 +48,15 @@ kubectl --kubeconfig ~/.kube/librepod-dev.config get nodes
 #   ssh root@<node-ip> "cat /etc/rancher/k3s/k3s.yaml"
 ```
 
-**PR artifact mode** — when testing an app from a PR (no local checkout), the
-skill scripts live in this skill's directory, not the repo. Use absolute paths:
+**Skill scripts** — Stages 3 and 6 call the scripts through `$SKILL_DIR`, so set
+it first (the skill lives in this repo's `.claude/`, whatever branch is checked
+out):
 ```bash
 SKILL_DIR="$(pwd)/.claude/skills/verify-app"
-python3 "$SKILL_DIR/scripts/render-templates.py" ...
-bash "$SKILL_DIR/scripts/verify-app.sh" ...
 ```
+In PR artifact mode (the PR branch is not checked out locally) the app's
+`metadata.yaml` comes from `git show origin/<branch>:…` (Stage 1), not the
+working tree.
 
 **CWD safety** — the kubeconfig path is absolute, so it stays valid when
 Stage 4 (`cd` into the Gogs clone) changes the working directory. In scripts,
@@ -92,7 +94,7 @@ Determine the app name and OCI artifact tag.
 1. Read `apps/<app-name>/metadata.yaml` to extract:
    - `spec.version` — default OCI tag
    - `spec.templates` — source, release, secret (optional), kustomization
-   - `spec.params` — required parameters (typically `BASE_DOMAIN`)
+   - `spec.params` — legacy; no shipped app declares a required parameter
    - `spec.secrets` — secrets to generate (if any)
    - `spec.dependencies` — required cluster dependencies
 

@@ -11,7 +11,7 @@ repo; `git` root is `../`). It does **not** run kubectl against the cluster duri
 it commits to the app-store git repo (`flux/user-apps`, hosted by the on-cluster Gogs by
 default) and lets FluxCD reconcile.
 
-Read the parent `marketplace/CLAUDE.md` for cluster/GitOps conventions. The original design
+Read the parent `AGENTS.md` (its `CLAUDE.md` is a symlink) for repo rules — issue tracking, public-repo privacy, CI-script conventions — and `.claude/skills/librepod-app/SKILL.md` for app/GitOps conventions. The original design
 spec was removed as obsolete, so **code is truth** (see "Code is the reference" below);
 decision records live in `../docs/DECISIONS_LOG.md`.
 
@@ -398,8 +398,9 @@ of a system app returns 409. The `SYSTEM_APPS_OVERRIDE` env (JSON
 `[{name, kustomization}]`) is a test seam used by Tier 1 e2e.
 
 ### Client data layer
-Three TanStack Query keys: `["apps"]` (catalog), `["apps", name]` (detail), `["installed"]`,
+Catalog and install state use three TanStack Query keys: `["apps"]` (catalog), `["apps", name]` (detail), `["installed"]`,
 plus `["apps", name, "settings"]` (the settings dialog's prefill, `gcTime: 0` so every open reads fresh).
+Onboarding, device and session state add `["bootstrapStatus"]`, `["device"]`, `["me"]`, `["config"]`, `["system-apps"]`.
 Install/uninstall mutations (`useInstallApp`/`useUninstallApp`) invalidate all three on
 success. Default `staleTime: 5min`, `retry: 0` (manual retry via UI button). Routes:
 `/` (MyAppsPage — the installed-apps control plane, the daily home), `/catalog`
@@ -446,7 +447,7 @@ Restart / Users) marked with `SoonTag`. All status dots read from the single
 | `OPENBAO_TOKEN` | (empty) | **test seam only** (Tier 1's dev-mode OpenBao): a static token that skips the Kubernetes login. Never set it in cluster manifests |
 | `SESSION_SECRET` | (none) | HMAC key for the session cookie. Required: unset, or equal to the committed default, throws at boot. In cluster the `bootstrap-session-secret` Job generates it |
 | `SESSION_COOKIE_SECURE` | `true` | `false` opts out for local dev over plain HTTP |
-| `CASDOOR_ENDPOINT` | (none) | Casdoor OIDC endpoint for sign-in. All five `CASDOOR_*` are required together: `CasdoorService` is an unconditional provider, so the server throws at boot if any is unset |
+| `CASDOOR_ENDPOINT` | (none) | Casdoor OIDC endpoint for sign-in. The five OIDC vars `CASDOOR_ENDPOINT`, `CASDOOR_CLIENT_ID`, `CASDOOR_CLIENT_SECRET`, `CASDOOR_ORG_NAME`, `CASDOOR_APP_NAME` are required together: `CasdoorService` is an unconditional provider, so the server throws at boot if any is unset |
 | `CASDOOR_CLIENT_ID` | (none) | OIDC application client ID |
 | `CASDOOR_CLIENT_SECRET` | (none) | OIDC application client secret |
 | `CASDOOR_ORG_NAME` | (none) | Casdoor organization (`librepod` in the onboarding admin service) |
