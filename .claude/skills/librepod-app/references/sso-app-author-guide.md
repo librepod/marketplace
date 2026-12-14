@@ -416,9 +416,11 @@ kubectl rollout restart deploy/headplane -n headscale
 ## Controller credentials: Casdoor M2M Access Key
 
 The controller authenticates to Casdoor's admin API with a **machine-to-machine
-(M2M) Access Key** — an `accessKey`/`accessSecret` pair (managed under the
-Casdoor **Keys** page) sent as query params on every request. There is no admin
-password, personal access token, or bootstrap Job: the key *is* the auth.
+(M2M) Access Key** — an `accessKey`/`accessSecret` pair sent as query params on
+every request. The controller's `bootstrap` init container mints the key on
+first boot (it signs in as the built-in admin, creates the key, and writes
+`Secret/casdoor-api-credentials`); the manual steps below are the fallback for
+a cluster where that login can no longer succeed.
 
 **The key must be `User`-typed and scoped to the `admin` user.** Casdoor
 application management (add/update/delete) is **admin-only** — an
@@ -431,7 +433,7 @@ The controller reads the key from `Secret/casdoor-api-credentials` in namespace
 the controller Deployment. Empty values yield `Unauthorized operation`, which the
 reconciler backs off and retries until the Secret is populated.
 
-### Provisioning the Access Key (per deployment)
+### Manual fallback: provisioning the Access Key
 
 1. In Casdoor, create a key on the **Keys** page: name it
    `librepod-sso-controller`, **Type = User**, **User = `admin`**. Copy the
@@ -444,9 +446,5 @@ reconciler backs off and retries until the Secret is populated.
      --from-literal=accessSecret='<accessSecret>'
    ```
 
-> Nothing committed: the controller's bootstrap mints the key itself (its init
-> container signs in as the built-in admin and calls the admin API, then writes
-> `Secret/casdoor-api-credentials`); the manual steps above are the fallback
-> for a cluster where that login can no longer succeed. Casdoor's `-export`
-> never dumped the `keys` table, so no export-to-repo flow ever carried this
-> key.
+> Nothing committed. Casdoor's `-export` never dumped the `keys` table, so no
+> export-to-repo flow ever carried this key.

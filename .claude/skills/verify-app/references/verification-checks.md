@@ -123,7 +123,7 @@ kill $PF_PID 2>/dev/null
 ### Method 2: Ingress (if Traefik + DNS configured)
 ```bash
 # Get the ingress host
-kubectl get ingress -n <namespace>
+kubectl get ingressroute -n <namespace>   # apps use IngressRoute, never Ingress
 
 # Curl via ingress (may need /etc/hosts entry or DNS)
 curl -s -o /dev/null -w "HTTP %{http_code}\n" \
@@ -234,10 +234,10 @@ kubectl --kubeconfig ~/.kube/librepod-dev.config get deployments,statefulsets -n
 
 ### Ingress
 ```bash
-kubectl --kubeconfig ~/.kube/librepod-dev.config get ingress -n <namespace>
+kubectl --kubeconfig ~/.kube/librepod-dev.config get ingressroute -n <namespace>
 ```
-- Ingress should have an ADDRESS assigned (Traefik assigns one)
-- TLS configuration should reference a valid certificate
+- `spec.routes[].match` names the expected `Host(`<app-name>.<base-domain>`)`
+- Any `tls.secretName` resolves to an existing Secret
 
 ### Full Resource Dump (for debugging)
 ```bash

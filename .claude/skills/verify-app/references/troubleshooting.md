@@ -230,7 +230,7 @@ Service `port`, not the container `targetPort`.
 **Diagnosis**:
 ```bash
 # Check ingress exists and has address
-kubectl get ingress -n <namespace>
+kubectl get ingressroute -n <namespace>
 
 # Check Traefik logs for routing errors
 kubectl logs -n traefik -l app.kubernetes.io/name=traefik --tail=50
@@ -423,7 +423,7 @@ kubectl get pods -n gogs
 **Remediation**:
 ```bash
 # Use URL-encoded password ('@' → '%40') to avoid ambiguity
-git clone http://flux:pass%40w0rd@localhost:3000/flux/user-apps.git
+git clone http://flux:pass%40w0rd@localhost:3001/flux/user-apps.git
 
 # If URL-encoding issues persist, use git credential helper
 git config credential.helper store

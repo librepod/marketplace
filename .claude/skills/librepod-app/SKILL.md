@@ -22,7 +22,7 @@ The URL can point to anything useful — a Helm chart README, a self-hosting doc
 
 ### When a URL is provided
 
-1. **Fetch the page** using `curl defuddle.md/<url>` — defuddle.md is a markdown-fetching proxy that strips navigation, ads, and boilerplate from web pages, returning clean Markdown that's much easier to extract structured info from. Falls back to `WebFetch` if that fails.
+1. **Fetch the page** and read it as Markdown with navigation, ads, and boilerplate stripped — a reader tool or markdown-fetching proxy makes the structured info below much easier to extract. Use whatever fetch tool the environment provides; if the first one fails, fall back to `WebFetch`.
 2. **Extract** from the page:
    - App name and description
    - Container image name and available tags
@@ -48,7 +48,12 @@ The URL can point to anything useful — a Helm chart README, a self-hosting doc
 
 ### When no URL is provided
 
-Ask the user for: app name, image, port, storage needs, env vars, secrets needed.
+Creating a new app: ask the user for app name, image, port, storage needs, env
+vars, secrets needed.
+
+Auditing, fixing, or answering a question about an existing app: read
+`apps/<app-name>/` and go straight to the convention sections below — do not ask
+for image, port, or storage, and do not run the creation checklist.
 
 ---
 
@@ -179,7 +184,7 @@ labels:
 resources:
 - namespace.yaml
 - ocirepository.yaml
-- helmrepository.yaml   # Only if OCI repository not provided by the vendor 
+- helmrepository.yaml   # HTTP Helm repo instead of ocirepository.yaml — list exactly one of the two
 - helmrelease.yaml
 - pvc.yaml              # Only if needed
 ```
@@ -290,7 +295,6 @@ When using Option B, the chart version is not pinned in the base `HelmRepository
 
 ### `base/helmrelease.yaml` (Helm type)
 
-
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -306,13 +310,21 @@ spec:
     strategy:
       name: RetryOnFailure      # On failure: retry the upgrade after retryInterval
       retryInterval: 3m
-  chart:
-    spec:
-      chart: <chart-name>                              # The chart name in the Helm repository
-      sourceRef:
-        kind: HelmRepository                           # or OCIRepository (must match the source type above)
-        name: <app-name>-helm-charts
-      interval: 12h
+  # Chart source — exactly ONE of the two shapes below, matching the source file in base/.
+  #   OCI chart (Option A): a top-level chartRef. chart.spec.sourceRef does NOT accept
+  #   OCIRepository (helm-controller rejects it), and the chart name and version come
+  #   from the OCIRepository url + ref.tag, so nothing is repeated here.
+  chartRef:
+    kind: OCIRepository
+    name: <app-name>-helm-charts
+  #   HTTP Helm repo (Option B): use chart.spec instead of chartRef —
+  # chart:
+  #   spec:
+  #     chart: <chart-name>                            # The chart name in the Helm repository
+  #     sourceRef:
+  #       kind: HelmRepository
+  #       name: <app-name>-helm-charts
+  #     interval: 12h
   values:
     # Base/default Helm values go here — NEVER image.tag (see "Image versions"
     # under the patch-helmrelease.yaml section below)
@@ -461,7 +473,7 @@ The `name` field must match the actual PVC name. Even though the `target:` selec
 
 ### `overlays/librepod/patch-helmrelease.yaml` (Helm type)
 
-Strategic merge patch to add LibrePod-specific Helm values and optionally pin the chart version:
+Strategic merge patch to add LibrePod-specific Helm values, and — for HTTP Helm repos only — pin the chart version:
 
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -469,12 +481,15 @@ kind: HelmRelease
 metadata:
   name: <app-name>
 spec:
+  # Option B (HTTP Helm repo) only. An OCI chart is already pinned by ref.tag in
+  # base/ocirepository.yaml, and chartRef has no version field, so an OCI app
+  # carries no `chart:` block in this patch at all — only `values:`.
   chart:
     spec:
       chart: <chart-name>
       version: "<X.Y.Z>"                                 # Pin the EXACT chart version (required for HTTP Helm repos)
       sourceRef:
-        kind: HelmRepository                            # or OCIRepository — must match base source type
+        kind: HelmRepository
         name: <app-name>-helm-charts
       interval: 12h
   values:
@@ -1176,7 +1191,7 @@ Base deployment has `image: nginx` (no tag). Overlay sets `images[].newTag: 1.25
 
 ### Renovate marker — own line, with only comments between it and `version:`
 
-The marker is `# renovate: datasource=… depName=…` on its own line. The regex custom manager in `renovate.json5` tolerates *full comment lines* between it and `version:` and nothing else, and Renovate reads a non-match as "nothing to do" — no error, the bump silently becomes image-only and the catalog keeps the old version (#394, fixed by #409). So: put other hints (`# serge: notesRepo=…`, which the AI reviewer greps anywhere in the file) **above** the marker; never a key between the two; never two markers over one `version:`; never a marker after `version:` (the overlay `newTag: … # renovate:` style does not work in `metadata.yaml`). The layout 23 apps carry today — marker, `# serge:` line, `version:` — **is valid; leave it where it is** (reordering re-publishes 23 artifacts for a comment). Whether an app gets a marker at all is decided under "Image versions". `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on any marker Renovate cannot see; `validate-apps.yaml` runs it on every PR that touches one of its `paths:` filters (`apps/*/metadata.yaml`, `apps/*/{base,overlays,components}/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it.
+The marker is `# renovate: datasource=… depName=…` on its own line. The regex custom manager in `renovate.json5` tolerates *full comment lines* between it and `version:` and nothing else, and Renovate reads a non-match as "nothing to do" — no error, the bump silently becomes image-only and the catalog keeps the old version (#394, fixed by #409). So: put other hints (`# serge: notesRepo=…`, which the AI reviewer greps anywhere in the file) **above** the marker; never a key between the two; never two markers over one `version:`; never a marker after `version:` (the overlay `newTag: … # renovate:` style does not work in `metadata.yaml`). The layout most annotated apps carry — marker, `# serge:` line, `version:` — **is valid; leave it where it is** (reordering re-publishes 23 artifacts for a comment). Whether an app gets a marker at all is decided under "Image versions". `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on any marker Renovate cannot see; `validate-apps.yaml` runs it on every PR that touches one of its `paths:` filters (`apps/*/metadata.yaml`, `apps/*/{base,overlays,components}/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it.
 
 ```yaml
 # ❌ WRONG — a key between marker and version: Renovate sees no dependency here
@@ -1306,5 +1321,5 @@ If no, leave it running. Note that the namespace now exists on the cluster and F
 5. **Create overlay**: `kustomization.yaml` (with image tag or Helm patches), `ingressroute.yaml` (with `${BASE_DOMAIN:=libre.pod}` and SSO middlewares or native OIDC as appropriate), `patch-storage-class.yaml` (if PVC)
 6. **Create `metadata.yaml`**: fill AppDefinition, settings, dependencies (including oauth2-proxy or casdoor-sso-controller if needed), all three template blocks
 7. **Verify**: deploy to `librepod-dev` using the verification workflow above, confirm pods reach `Running`, ask user about cleanup
-8. **Commit and publish**: commit all files under `apps/<app-name>/` to a branch and push. The CI pipeline (`.github/workflows/publish-apps.yaml`) detects changes to any app with a `metadata.yaml` and automatically publishes two OCI artifact tags to GHCR: the version from `metadata.yaml` (e.g. `2.353.0`) and `latest`. Both are Cosign-signed. The app becomes installable from the marketplace once the artifacts are published.
+8. **Hand off**: report the new files under `apps/<app-name>/` and stop — commit, push and open a PR only when the user asks (`AGENTS.md`, conservative profile). Once pushed, `.github/workflows/publish-apps.yaml` publishes the Cosign-signed OCI artifact to GHCR: a PR publishes `pr-<number>` (for `verify-app`), a push to `master` publishes the `metadata.yaml` version and `latest`. The app becomes installable from the marketplace once the `master` artifacts are published (self-built apps: see "Self-built apps … have TWO versions" above).
 

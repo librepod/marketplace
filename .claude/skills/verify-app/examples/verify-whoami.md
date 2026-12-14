@@ -35,7 +35,7 @@ No local changes to validate — testing existing app.
 ```bash
 SKILL_DIR="$(pwd)/.claude/skills/verify-app"
 
-python3 "$SKILL_DIR/scripts/render-templates.py" \
+uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" \
   --app whoami \
   --tag 1.10.1 \
   --base-domain librepod.dev \
@@ -62,12 +62,12 @@ Rendered 3 files for whoami
 KUBECONFIG="$HOME/.kube/librepod-dev.config"
 
 # Port-forward Gogs
-kubectl --kubeconfig "$KUBECONFIG" port-forward svc/gogs -n gogs 3000:80 &
+kubectl --kubeconfig "$KUBECONFIG" port-forward svc/gogs -n gogs 3999:80 &
 GOGS_PF_PID=$!
 sleep 2
 
 # Clone, add, commit, push
-git clone http://flux:pass%40w0rd@localhost:3000/flux/user-apps.git /tmp/verify-app/user-apps
+git clone http://flux:pass%40w0rd@localhost:3999/flux/user-apps.git /tmp/verify-app/user-apps
 mkdir -p /tmp/verify-app/user-apps/apps
 cp -r /tmp/verify-app/whoami /tmp/verify-app/user-apps/apps/whoami
 # Nothing else to edit — committing apps/<name>/ IS the install; Flux
@@ -85,8 +85,8 @@ flux reconcile kustomization user-apps --kubeconfig "$KUBECONFIG" --with-source
 
 # Wait for readiness
 for i in $(seq 1 30); do
-  status=$(flux get kustomization marketplace-whoami --kubeconfig "$KUBECONFIG" 2>/dev/null | tail -1)
-  echo "$status" | grep -q "True" && echo "READY" && break
+  ks_state=$(flux get kustomization marketplace-whoami --kubeconfig "$KUBECONFIG" 2>/dev/null | tail -1)
+  echo "$ks_state" | grep -q "True" && echo "READY" && break
   echo "Waiting... ($i/30)"
   sleep 10
 done

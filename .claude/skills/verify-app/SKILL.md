@@ -35,6 +35,7 @@ networking problems) that static validation alone cannot find. Use cases:
   symlinks there are production devices; never point at them)
 - `flux` CLI available (enter `nix-shell shell.nix` if not installed)
 - `kubectl` and `jq` CLIs available
+- `uv` available — runs the skill's Python script and provides its `pyyaml` dependency
 - Gogs service running on the cluster (part of bootstrap, in `gogs` namespace)
 - Target app exists in `apps/<app-name>/metadata.yaml` (local checkout) **or**
   on a remote PR branch (see PR artifact mode below)
@@ -48,13 +49,15 @@ kubectl --kubeconfig ~/.kube/librepod-dev.config get nodes
 #   ssh root@<node-ip> "cat /etc/rancher/k3s/k3s.yaml"
 ```
 
-**PR artifact mode** — when testing an app from a PR (no local checkout), the
-skill scripts live in this skill's directory, not the repo. Use absolute paths:
+**Skill scripts** — Stages 3 and 6 call the scripts through `$SKILL_DIR`, so set
+it first (the skill lives in this repo's `.claude/`, whatever branch is checked
+out):
 ```bash
 SKILL_DIR="$(pwd)/.claude/skills/verify-app"
-python3 "$SKILL_DIR/scripts/render-templates.py" ...
-bash "$SKILL_DIR/scripts/verify-app.sh" ...
 ```
+In PR artifact mode (the PR branch is not checked out locally) the app's
+`metadata.yaml` comes from `git show origin/<branch>:…` (Stage 1), not the
+working tree.
 
 **CWD safety** — the kubeconfig path is absolute, so it stays valid when
 Stage 4 (`cd` into the Gogs clone) changes the working directory. In scripts,
@@ -92,7 +95,7 @@ Determine the app name and OCI artifact tag.
 1. Read `apps/<app-name>/metadata.yaml` to extract:
    - `spec.version` — default OCI tag
    - `spec.templates` — source, release, secret (optional), kustomization
-   - `spec.params` — required parameters (typically `BASE_DOMAIN`)
+   - `spec.params` — legacy; no shipped app declares a required parameter
    - `spec.secrets` — secrets to generate (if any)
    - `spec.dependencies` — required cluster dependencies
 
@@ -156,7 +159,7 @@ Generate Flux resources from the app's templates. Use the skill's
 `render-templates.py` script for deterministic rendering:
 
 ```bash
-python3 "$SKILL_DIR/scripts/render-templates.py" \
+uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" \
   --app <app-name> \
   --tag <oci-tag> \
   --base-domain librepod.dev \
@@ -332,7 +335,7 @@ If yes:
    the namespace does NOT delete the NFS folders (a reinstall would rebind to
    old data):
    ```bash
-   kubectl --kubeconfig "$KUBECONFIG" get pv -o json | python3 -c '
+   kubectl --kubeconfig "$KUBECONFIG" get pv -o json | uv run --no-project python -c '
    import json,sys
    for pv in json.load(sys.stdin)["items"]:
        cr = pv["spec"].get("claimRef",{})
@@ -390,8 +393,9 @@ If yes:
 ### Scripts
 These scripts live in the skill's own directory within the project:
 - **`$SKILL_DIR/scripts/render-templates.py`** — Extract and render metadata.yaml
-  templates with variable substitution and OCI tag override. Requires `pyyaml`
-  (`pip install pyyaml` or `nix-shell -p python3Packages.pyyaml`).
+  templates with variable substitution and OCI tag override. Run it through
+  `uv`, which provides its `pyyaml` dependency:
+  `uv run --no-project --with pyyaml "$SKILL_DIR/scripts/render-templates.py" …`.
 - **`$SKILL_DIR/scripts/verify-app.sh`** — Run all verification checks and output
   structured results. Supports `--no-http` for apps without HTTP endpoints.
 
