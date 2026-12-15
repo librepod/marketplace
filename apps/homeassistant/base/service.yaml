@@ -4,8 +4,6 @@ metadata:
   name: homeassistant
 spec:
   type: ClusterIP
-  selector:
-    app.kubernetes.io/name: homeassistant
   ports:
     - port: 80
       targetPort: http
