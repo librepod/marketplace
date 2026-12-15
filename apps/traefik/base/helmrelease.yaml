@@ -73,24 +73,14 @@ spec:
         # `default` TLS resources).
         defaultTLSResourcesNamespace: step-ca
 
-    # One Traefik per node, not a single pod. With externalTrafficPolicy: Local
-    # (below) only a node running a ready Traefik answers on the LoadBalancer
-    # ports, so every node needs one. The instances share nothing: routes come
-    # from the Kubernetes API and the default certificate is read from the
-    # step-ca namespace.
+    # DaemonSet + externalTrafficPolicy: Local keep the client address; one pod
+    # per node because Local answers only on nodes running a ready Traefik.
+    # Why: DECISIONS_LOG row 18.
     deployment:
       kind: DaemonSet
 
     service:
       spec:
-        # Keep the client address. kube-proxy in nftables mode masquerades
-        # every inbound connection of a LoadBalancer Service whose policy is
-        # Cluster, so Traefik saw each client as the node's pod bridge address
-        # and put that in X-Forwarded-For: every app behind it logged one
-        # client for everyone, and any per-client throttle or ban hit everyone
-        # at once. Local trades that for node-local Traefik only, which the
-        # DaemonSet above satisfies. Traefik's own connection to each app is
-        # unchanged; its peer there is still a pod IP.
         externalTrafficPolicy: Local
 
     priorityClassName: "system-cluster-critical"
