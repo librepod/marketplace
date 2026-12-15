@@ -11,7 +11,7 @@ spec:
 
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
   # Full YYYY.M.N tag only, never the `stable` or `YYYY.MM` aliases: both move.
-  version: "2026.12.1"
+  version: "2026.12.2"
 
   source:
     type: oci-kustomize
