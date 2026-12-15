@@ -47,7 +47,7 @@ jobs:
       - name: Fail on app category outside the allowlist
         run: |
           set -uo pipefail
-          ALLOWED="AI Development Finance Infrastructure Media Monitoring Network Productivity Security System Testing"
+          ALLOWED="AI Development Finance Infrastructure Media Monitoring Network Productivity Security Smart Home System Testing"
           status=0
           for m in apps/*/metadata.yaml; do
             category=$(grep -m1 '^  category:' "$m" | sed 's/.*category: *//' | tr -d '"')

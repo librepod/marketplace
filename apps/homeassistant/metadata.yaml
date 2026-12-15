@@ -1,0 +1,80 @@
+apiVersion: marketplace/v1
+kind: AppDefinition
+metadata:
+  name: homeassistant
+spec:
+  displayName: "Home Assistant"
+  description: "Open-source home automation hub with its own local accounts and onboarding. Container install: no add-ons; USB and Bluetooth radios are not supported yet"
+  icon: https://www.home-assistant.io/images/favicon-192x192.png
+  category: "Smart Home"
+  website: https://www.home-assistant.io/
+
+  # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
+  # Full YYYY.M.N tag only, never the `stable` or `YYYY.MM` aliases: both move.
+  version: "2026.12.1"
+
+  source:
+    type: oci-kustomize
+    url: "oci://ghcr.io/librepod/marketplace/apps/homeassistant"
+    path: ./overlays/librepod
+
+  # No install questions: account, name, location and time zone are set in
+  # Home Assistant's own onboarding. Custom variables stay open for what
+  # upstream reads from the environment (TZ and the like).
+  settings:
+    allowCustom: true
+
+  dependencies:
+    required:
+      - kind: IngressController
+        description: "Traefik (provided by traefik app)"
+      - kind: StorageClass
+        description: "nfs-client (provided by nfs-provisioner app)"
+
+  templates:
+    source: |
+      apiVersion: source.toolkit.fluxcd.io/v1
+      kind: OCIRepository
+      metadata:
+        name: marketplace-homeassistant
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "homeassistant"
+      spec:
+        interval: 10m
+        url: oci://ghcr.io/librepod/marketplace/apps/homeassistant
+        ref:
+          tag: "__VERSION__"
+    release: |
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: marketplace-homeassistant
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "homeassistant"
+      spec:
+        dependsOn:
+          - name: traefik
+          - name: storage
+        force: true
+        interval: 1h
+        retryInterval: 2m
+        timeout: 5m
+        sourceRef:
+          kind: OCIRepository
+          name: marketplace-homeassistant
+        path: ./overlays/librepod
+        prune: true
+        wait: true
+        postBuild:
+          substitute:
+            BASE_DOMAIN: "${BASE_DOMAIN}"
+    kustomization: |
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - source.yaml
+        - release.yaml

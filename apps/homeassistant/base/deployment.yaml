@@ -1,0 +1,80 @@
+# hostNetwork for LAN discovery: port 8123 also answers on the device's
+# interfaces, behind Home Assistant's own login. Why: DECISIONS_LOG row 17.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homeassistant
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # Home Assistant needs up to 60 s to close its database; less leaves
+      # "Ended unfinished session" on the next start.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # On each version bump re-run the script's self-check in the new image:
+        #   docker run --rm -v <this file>:/seed.py:ro <image> \
+        #     python3 /seed.py --selftest
+        - name: seed-config
+          image: ghcr.io/home-assistant/home-assistant
+          imagePullPolicy: IfNotPresent
+          command:
+            - python3
+            - /etc/homeassistant/seed-config.py
+          envFrom:
+            - configMapRef:
+                name: homeassistant
+          volumeMounts:
+            - name: seed
+              mountPath: /etc/homeassistant
+              readOnly: true
+            - name: config
+              mountPath: /config
+      containers:
+        - name: homeassistant
+          image: ghcr.io/home-assistant/home-assistant
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8123
+          envFrom:
+            - configMapRef:
+                name: homeassistant
+            # optional: all-optional settings; an empty OpenBao entry creates no Secret
+            - secretRef:
+                name: homeassistant-settings
+                optional: true
+          volumeMounts:
+            - name: config
+              mountPath: /config
+          # /manifest.json is served without authentication.
+          startupProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: seed
+          configMap:
+            name: homeassistant
+        - name: config
+          persistentVolumeClaim:
+            claimName: homeassistant-config

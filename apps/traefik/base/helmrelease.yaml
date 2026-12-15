@@ -73,6 +73,16 @@ spec:
         # `default` TLS resources).
         defaultTLSResourcesNamespace: step-ca
 
+    # DaemonSet + externalTrafficPolicy: Local keep the client address; one pod
+    # per node because Local answers only on nodes running a ready Traefik.
+    # Why: DECISIONS_LOG row 18.
+    deployment:
+      kind: DaemonSet
+
+    service:
+      spec:
+        externalTrafficPolicy: Local
+
     priorityClassName: "system-cluster-critical"
 
     tolerations:

@@ -209,6 +209,8 @@ spec:
   replicas: 1
   strategy:
     type: Recreate
+  # No selector and no labels here, on purpose: the labels transformer in
+  # kustomization.yaml adds both. See "Labels and selectors" under Conventions.
   template:
     spec:
       containers:
@@ -233,6 +235,7 @@ kind: Service
 metadata:
   name: <app-name>
 spec:
+  # No selector here, on purpose: the labels transformer adds it.
   type: ClusterIP
   ports:
     - port: 80
@@ -1139,6 +1142,24 @@ into an app. To let an app offer one:
 Authoring rules and the descriptor format: `components/README.md`. The same `# renovate:` marker rules apply to `spec.version` in `components/<name>/component.yaml` (Renovate's regex manager covers it; `scripts/check-renovate-markers.sh` checks it).
 
 ## Conventions
+
+### Labels and selectors — kustomization.yaml only, never in base manifests
+
+```yaml
+# ❌ WRONG — hand-written in base/deployment.yaml
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: <app-name>
+# ❌ WRONG — hand-written in base/service.yaml
+  selector:
+    app.kubernetes.io/name: <app-name>
+
+# ✅ CORRECT — nothing in either file. The `labels:` block with
+#   `includeSelectors: true` and `includeTemplates: true` in
+#   base/kustomization.yaml writes the selector and the pod labels at build time.
+```
+
+A Deployment with no `selector` in source looks incomplete and is not: `kustomize build` emits `spec.selector.matchLabels` and `spec.template.metadata.labels`, so a hand-written copy renders byte-identical and is only a second place to keep in sync. Never write `app.kubernetes.io/name` in a `base/` manifest, and do not "repair" the omission in a sibling app's files. The exceptions are selectors that must carry a second key: bundled units in `components/<name>/` (no `labels:` transformer of their own) and the per-workload selectors of a multi-workload app — both described under [Base vs bundled components](#base-vs-bundled-components-componentsname).
 
 ### ConfigMap — always use generators, never literals
 
