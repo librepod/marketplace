@@ -18,7 +18,7 @@ images:
 - name: headscale/headscale
   newTag: v0.29.8-debug
 - name: ghcr.io/tale/headplane
-  newTag: 0.8.2
+  newTag: 0.8.3
 
 components:
   - ../../components/headplane
