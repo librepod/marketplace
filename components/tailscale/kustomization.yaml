@@ -16,7 +16,7 @@ configMapGenerator:
 
 images:
   - name: tailscale/tailscale
-    newTag: v1.106.4
+    newTag: v1.106.6
 
 patches:
   - path: patch-deployment.yaml
