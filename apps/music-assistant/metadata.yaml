@@ -4,7 +4,7 @@ metadata:
   name: music-assistant
 spec:
   displayName: "Music Assistant"
-  description: "Open-source music library manager and player server with its own login. Pairs with the Home Assistant app. The server, Home Assistant and players must share one network; uses device ports 8095 and 8097"
+  description: "Open-source music library manager and player server with its own login. Pairs with the Home Assistant app. The server, Home Assistant and players must share one network; uses device ports 8095, 8097 and 8927"
   icon: https://www.music-assistant.io/favicon.svg
   category: "Smart Home"
   website: https://www.music-assistant.io/

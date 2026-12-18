@@ -7,13 +7,18 @@ apps) and pairs with the Home Assistant app.
 ## Network
 
 The server, Home Assistant and every player must be on one network (or VLAN).
-The app therefore runs with `hostNetwork: true` and uses two ports on the
-device, which must be free:
+The app therefore runs with `hostNetwork: true` and uses three ports on the
+device:
 
 | Port | Use | Who connects |
 |---|---|---|
 | `8095` | Web UI and API | Browser; Home Assistant (the integration's websocket) |
 | `8097` | Audio stream server | Players fetch their audio from it |
+| `8927` | Sendspin server | Players' control connection (web player, mobile apps, Sendspin speakers) |
+
+`8095` and `8097` must be free. If `8927` is taken by something else on the
+device, Music Assistant moves the Sendspin server to the next free port and
+tells the players over mDNS.
 
 `https://music-assistant.<base domain>` is the web UI. Players and Home
 Assistant are told to use the device's LAN address, not that hostname.
@@ -28,6 +33,11 @@ then closes the setup page. The app's liveness probe reopens it: with no
 account yet and the window closed, the server is restarted and the setup page
 is back within about a minute. Nothing needs to be done for that, and it
 stops on its own once the account exists.
+
+Until then the setup page, which has no login, is reachable for 15 of every
+16 minutes on `https://music-assistant.<base domain>` and on port `8095` of
+the device. Whoever opens it first creates the admin account, so finish the
+setup after installing.
 
 ## Pairing with Home Assistant
 

@@ -1,9 +1,11 @@
 # hostNetwork for LAN players: the server finds speakers by multicast
 # (mDNS/UPnP), streams audio to them from port 8097, and tells players and
 # Home Assistant to reach it on the device's LAN address — nothing a
-# cluster-internal pod address can serve. Ports 8095 and 8097 answer on the
-# device's interfaces, behind Music Assistant's own mandatory login; one
-# instance fits per device. Why: DECISIONS_LOG row 19.
+# cluster-internal pod address can serve. Ports 8095 (web UI and API), 8097
+# (audio streams) and 8927 (Sendspin, the players' control connection; moved
+# to the next free port if taken) answer on the device's interfaces, behind
+# Music Assistant's own mandatory login; one instance fits per device.
+# Why: DECISIONS_LOG row 19.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -51,7 +53,10 @@ spec:
           # the window is open, 403 once closed); with any account it is 200.
           # So: no account and window closed -> fail -> the kubelet restarts the
           # server and the window reopens. A configured server never fails here,
-          # and anything unexpected passes (no restart). This reads two upstream
+          # and anything unexpected passes (no restart). The cost: on a server
+          # that is installed and never set up, the unauthenticated setup page
+          # stays reachable on 8095 and the public hostname for 15 of every 16
+          # minutes, until someone creates the account. This reads two upstream
           # behaviours (the 15-minute window, and what /login answers in each
           # state); re-check both on every version bump: with no account and the
           # window closed, GET /login must be 403; with an account, 200.
@@ -63,9 +68,14 @@ spec:
                 - |
                   import sys, urllib.error, urllib.request
 
+                  # An empty ProxyHandler: urlopen honours HTTP_PROXY, and a user
+                  # variable (allowCustom) would send this loopback request to the
+                  # proxy and restart a healthy server.
+                  opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
                   def status(path):
                       try:
-                          return urllib.request.urlopen("http://127.0.0.1:8095" + path, timeout=3).status
+                          return opener.open("http://127.0.0.1:8095" + path, timeout=3).status
                       except urllib.error.HTTPError as err:
                           return err.code
 
