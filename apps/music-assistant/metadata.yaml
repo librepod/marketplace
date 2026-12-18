@@ -1,0 +1,87 @@
+apiVersion: marketplace/v1
+kind: AppDefinition
+metadata:
+  name: music-assistant
+spec:
+  displayName: "Music Assistant"
+  description: "Open-source music library manager and player server with its own login. Pairs with the Home Assistant app. The server, Home Assistant and players must share one network; uses device ports 8095 and 8097"
+  icon: https://www.music-assistant.io/favicon.svg
+  category: "Smart Home"
+  website: https://www.music-assistant.io/
+
+  # renovate: datasource=docker depName=ghcr.io/music-assistant/server
+  # Stable X.Y.Z tags only, never `latest`/`stable` (both move) nor `X.Y.ZbN`
+  # builds: upstream forbids switching a data directory between the beta and
+  # stable channels by changing the tag (allowedVersions in renovate.json5).
+  version: "2.11.0"
+
+  source:
+    type: oci-kustomize
+    url: "oci://ghcr.io/librepod/marketplace/apps/music-assistant"
+    path: ./overlays/librepod
+
+  # No install questions: the admin account, providers and players are set up
+  # in Music Assistant's own first-run setup and UI. Custom variables stay
+  # open for what upstream reads from the environment (LOG_LEVEL and the like).
+  settings:
+    allowCustom: true
+
+  dependencies:
+    required:
+      - kind: IngressController
+        description: "Traefik (provided by traefik app)"
+      - kind: StorageClass
+        description: "nfs-client (provided by nfs-provisioner app)"
+      # Soft dependency on the homeassistant app, deliberately NOT a dependsOn
+      # gate: the marketplace has no app→app dependency mechanism, and
+      # hard-gating on marketplace-homeassistant would wedge this Kustomization
+      # in "installing" forever on a cluster without it. Music Assistant is
+      # fully usable on its own; the pairing (README) is done in both UIs.
+
+  templates:
+    source: |
+      apiVersion: source.toolkit.fluxcd.io/v1
+      kind: OCIRepository
+      metadata:
+        name: marketplace-music-assistant
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "music-assistant"
+      spec:
+        interval: 10m
+        url: oci://ghcr.io/librepod/marketplace/apps/music-assistant
+        ref:
+          tag: "__VERSION__"
+    release: |
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: marketplace-music-assistant
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "music-assistant"
+      spec:
+        dependsOn:
+          - name: traefik
+          - name: storage
+        force: true
+        interval: 1h
+        retryInterval: 2m
+        timeout: 5m
+        sourceRef:
+          kind: OCIRepository
+          name: marketplace-music-assistant
+        path: ./overlays/librepod
+        prune: true
+        wait: true
+        postBuild:
+          substitute:
+            BASE_DOMAIN: "${BASE_DOMAIN}"
+    kustomization: |
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - source.yaml
+        - release.yaml

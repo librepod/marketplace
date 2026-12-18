@@ -41,6 +41,12 @@
     // there is never a bump to find.
     { matchPackageNames: ["ghcr.io/librepod/marketplace-ui", "ghcr.io/librepod/casdoor-sso-controller"], enabled: false },
 
+    // --- music-assistant: stable X.Y.Z tags only. Upstream forbids switching a
+    // data directory between the beta and stable channels, and the tag list
+    // carries `X.Y.ZbN`, `X.Y.ZrcN` and `X.Y.Z.devN` pre-releases. Stated here
+    // instead of relying on Renovate's generic unstable-version filter.
+    { matchPackageNames: ["ghcr.io/music-assistant/server"], allowedVersions: "/^\\d+\\.\\d+\\.\\d+$/" },
+
     // --- Pin vendored dependency images. A sidecar shipped by the app vendor
     // (e.g. postgres:16) is a compatibility contract, not something to chase —
     // bumping it can break the product. Only the app's OWN image should move.

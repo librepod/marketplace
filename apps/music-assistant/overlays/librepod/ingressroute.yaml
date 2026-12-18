@@ -1,0 +1,21 @@
+# No oauth2-proxy forward-auth, deliberately (SSO exception). Music Assistant
+# has no generic OIDC provider: its single sign-on is Home Assistant's, and
+# its first account is created in its own /setup. A forward-auth would put a
+# second login in front of that page, and its mobile apps and the web player's
+# Sendspin connection call the API without the browser cookie forward-auth
+# needs. Why: DECISIONS_LOG row 19.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: music-assistant
+spec:
+  entryPoints:
+  - web
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`music-assistant.${BASE_DOMAIN:=libre.pod}`)
+    priority: 1
+    services:
+    - name: music-assistant
+      port: 80

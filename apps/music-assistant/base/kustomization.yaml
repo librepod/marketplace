@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: music-assistant
+
+labels:
+- includeSelectors: true
+  includeTemplates: true
+  pairs:
+    app.kubernetes.io/name: music-assistant
+
+configMapGenerator:
+- name: music-assistant
+  envs:
+  - music-assistant.env
+
+resources:
+- namespace.yaml
+- externalsecret.yaml
+- pvc.yaml
+- service.yaml
+- deployment.yaml
