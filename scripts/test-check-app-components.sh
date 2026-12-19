@@ -164,7 +164,8 @@ sibling_untouched() {
   yq -i '.components += ["../../shared-components/side"]' "$b/overlays/librepod/kustomization.yaml"
   local out; out=$(kustomize build "$b/overlays/librepod" | yq 'select(.metadata.name=="sibling") | .spec.template.spec.containers[].name')
   grep -q side <<<"$out" && fail "sibling_untouched: sibling gained side"
-  kustomize build "$b/overlays/librepod" | yq 'select(.metadata.name=="demo") | .spec.template.spec.containers[].name' | grep -q side \
+  # Not `grep -q`, as in check-app-components.sh: SIGPIPE under pipefail.
+  kustomize build "$b/overlays/librepod" | yq 'select(.metadata.name=="demo") | .spec.template.spec.containers[].name' | grep -x side >/dev/null \
     || fail "sibling_untouched: demo did not gain side"
   return 0
 }

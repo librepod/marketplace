@@ -1,0 +1,44 @@
+# Trust the cluster's private CA (skill guide "Trust the private CA"). The
+# "Home Assistant" plugin reaches Home Assistant server-to-server at
+# https://homeassistant.<base domain> — the OAuth code exchange and the
+# websocket — and verifies TLS by default. That certificate is issued by the
+# cluster's own CA, which the image does not carry: without this bundle the
+# connection fails with CERTIFICATE_VERIFY_FAILED.
+# The image reads REQUESTS_CA_BUNDLE (base/music-assistant.env): one file that
+# replaces its trust store, here the system CAs plus the LibrePod root CA.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: music-assistant
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: merge-ca-bundle
+          image: alpine:3.19
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              cat /etc/ssl/certs/ca-certificates.crt > /mnt/merged-ca/ca-certificates.crt
+              echo "" >> /mnt/merged-ca/ca-certificates.crt
+              echo "# LibrePod Root CA" >> /mnt/merged-ca/ca-certificates.crt
+              cat /mnt/root-ca/root_ca.crt >> /mnt/merged-ca/ca-certificates.crt
+          volumeMounts:
+            - { name: root-ca-cert, mountPath: /mnt/root-ca, readOnly: true }
+            - { name: merged-ca-bundle, mountPath: /mnt/merged-ca }
+      containers:
+        - name: music-assistant
+          volumeMounts:
+            - name: merged-ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+      volumes:
+        - name: root-ca-cert
+          secret:
+            secretName: step-certificates-certs
+            items:
+              - { key: root_ca.crt, path: root_ca.crt }
+        - name: merged-ca-bundle
+          emptyDir: {}

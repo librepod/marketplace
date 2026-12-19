@@ -79,8 +79,12 @@ check_pair() { # <app> <component>
   yq -i ".components += [\"../../shared-components/$c\"]" "$ov/kustomization.yaml"
   kustomize build "$ov" > "$w/out.yaml" 2>"$w/err" || { bad "$scope" "build with component failed: $(head -c 300 "$w/err")"; return; }
   if [ "$kind" = patch ]; then
+    # Not `grep -q`: it exits on the first match and closes the pipe, and under
+    # pipefail a yq still writing then dies of SIGPIPE (141) and turns a match
+    # into a false FAIL — on roughly one run in five, on a different pair each
+    # time. Reading to EOF lets yq finish.
     yq "$sel | ((.spec.template.spec.containers // []) + (.spec.template.spec.initContainers // []))[].name" "$w/out.yaml" \
-      | grep -qx "$c" || bad "$scope" "annotated Deployment has no container named $c after composing"
+      | grep -x "$c" >/dev/null || bad "$scope" "annotated Deployment has no container named $c after composing"
   else
     [ "$(grep -c '^kind:' "$w/out.yaml")" -gt "$(grep -c '^kind:' "$w/base.yaml")" ] \
       || bad "$scope" "composing added no resources"

@@ -1,0 +1,97 @@
+# hostNetwork for LAN players: the server finds speakers by multicast
+# (mDNS/UPnP), streams audio to them from port 8097, and tells players and
+# Home Assistant to reach it on the device's LAN address — nothing a
+# cluster-internal pod address can serve. Ports 8095 (web UI and API), 8097
+# (audio streams) and 8927 (Sendspin, the players' control connection; moved
+# to the next free port if taken) answer on the device's interfaces, behind
+# Music Assistant's own mandatory login; one instance fits per device.
+# Why: DECISIONS_LOG row 19.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: music-assistant
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: music-assistant
+          image: ghcr.io/music-assistant/server
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8095
+          envFrom:
+            - configMapRef:
+                name: music-assistant
+            # optional: all-optional settings; an empty OpenBao entry creates no Secret
+            - secretRef:
+                name: music-assistant-settings
+                optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          # /info answers without a token; it is the first call the Home
+          # Assistant integration makes. Startup runs a database migration.
+          startupProbe:
+            httpGet:
+              path: /info
+              port: http
+            periodSeconds: 5
+            failureThreshold: 72
+          # Two jobs. 1) /info, as before: a server that stops answering is
+          # restarted. 2) Reopen the first-run setup. Upstream accepts the first
+          # account for 15 minutes after each start; past that, with no account,
+          # every page answers 403 "Restart Music Assistant to try again" while
+          # /info keeps answering 200 — an error the user cannot act on, since
+          # the marketplace has no restart. /login is the one request that tells
+          # the states apart: with no account it redirects to /setup (200 while
+          # the window is open, 403 once closed); with any account it is 200.
+          # So: no account and window closed -> fail -> the kubelet restarts the
+          # server and the window reopens. A configured server never fails here,
+          # and anything unexpected passes (no restart). The cost: on a server
+          # that is installed and never set up, the unauthenticated setup page
+          # stays reachable on 8095 and the public hostname for 15 of every 16
+          # minutes, until someone creates the account. This reads two upstream
+          # behaviours (the 15-minute window, and what /login answers in each
+          # state); re-check both on every version bump: with no account and the
+          # window closed, GET /login must be 403; with an account, 200.
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - |
+                  import sys, urllib.error, urllib.request
+
+                  # An empty ProxyHandler: urlopen honours HTTP_PROXY, and a user
+                  # variable (allowCustom) would send this loopback request to the
+                  # proxy and restart a healthy server.
+                  opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+                  def status(path):
+                      try:
+                          return opener.open("http://127.0.0.1:8095" + path, timeout=3).status
+                      except urllib.error.HTTPError as err:
+                          return err.code
+
+                  if status("/info") != 200:
+                      sys.exit(1)
+                  sys.exit(1 if status("/login") == 403 else 0)
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 2
+          readinessProbe:
+            httpGet:
+              path: /info
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: music-assistant-data
