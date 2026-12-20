@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: matter-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  # No selector and no labels here, on purpose: the labels transformer in
+  # kustomization.yaml adds both.
+  template:
+    spec:
+      # Matter depends on IPv6 link-local multicast and mDNS on the LAN, which
+      # the cluster network does not carry; upstream requires host networking.
+      # Consequence: port 5580 (dashboard + WebSocket API) listens on every host
+      # interface. The API has no authentication of its own, so the host
+      # firewall is what limits who on the LAN can reach it.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      initContainers:
+        # The image runs as UID 1000 and refuses a data directory it cannot write.
+        # init containers inherit the pod-level runAsUser; chown needs root.
+        - name: fix-permissions
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "chown -R 1000:1000 /data"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: matter-server
+          image: ghcr.io/matter-js/matterjs-server
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5580
+          # Settings are all optional (free-form env vars only): an install that
+          # sets none produces no Secret, so it must not block the container.
+          envFrom:
+            - configMapRef:
+                name: matter-server
+            - secretRef:
+                name: matter-server-settings
+                optional: true
+          startupProbe:
+            # Upstream's own health check allows 15 minutes: first start can
+            # include a migration of Python Matter Server data.
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: matter-server-data

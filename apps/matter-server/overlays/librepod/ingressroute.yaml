@@ -1,0 +1,19 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: matter-server
+# No forward-auth on purpose: the server has no authentication of its own and
+# its primary client is Home Assistant, a non-browser WebSocket client that
+# cannot pass an SSO login. The network boundary is the access control, the
+# same as for the unauthenticated host port 5580.
+spec:
+  entryPoints:
+  - web
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`matter-server.${BASE_DOMAIN:=libre.pod}`)
+    priority: 1
+    services:
+    - name: matter-server
+      port: 80

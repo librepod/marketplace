@@ -1,0 +1,81 @@
+apiVersion: marketplace/v1
+kind: AppDefinition
+metadata:
+  name: matter-server
+spec:
+  displayName: "Matter Server"
+  description: "Matter controller with a dashboard, for coordinating Matter smart-home devices"
+  icon: "https://raw.githubusercontent.com/matter-js/matterjs-server/main/docs/matter_logo.svg"
+  category: "Smart Home"
+  website: "https://github.com/matter-js/matterjs-server"
+
+  # renovate: datasource=docker depName=ghcr.io/matter-js/matterjs-server
+  version: "1.6.2"
+
+  source:
+    type: oci-kustomize
+    url: "oci://ghcr.io/librepod/marketplace/apps/matter-server"
+    path: ./overlays/librepod
+
+  settings:
+    # Upstream documents many more environment variables than this app pins
+    # (LOG_LEVEL, PRIMARY_INTERFACE, ENABLE_TIME_SYNC, NODE_OPTIONS, ...).
+    allowCustom: true
+  dependencies:
+    required:
+      - kind: IngressController
+        description: "Traefik (provided by traefik app)"
+      - kind: StorageClass
+        description: "nfs-client (provided by nfs-provisioner app)"
+
+  templates:
+    source: |
+      apiVersion: source.toolkit.fluxcd.io/v1
+      kind: OCIRepository
+      metadata:
+        name: marketplace-matter-server
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "matter-server"
+      spec:
+        interval: 10m
+        url: oci://ghcr.io/librepod/marketplace/apps/matter-server
+        ref:
+          # __VERSION__ is the generate-catalog.sh sentinel — it is replaced by
+          # spec.version when catalog.yaml is built. Any other placeholder
+          # spelling (e.g. "<version>") leaks through unsubstituted and the
+          # install pulls a literally-named tag → 404 → stuck install.
+          tag: "__VERSION__"
+    release: |
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: marketplace-matter-server
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "matter-server"
+      spec:
+        dependsOn:
+          - name: traefik
+          - name: storage
+        force: true                    # Force instructs the controller to recreate resources when patching fails due to an immutable field change.
+        interval: 1h
+        retryInterval: 2m
+        timeout: 5m
+        sourceRef:
+          kind: OCIRepository
+          name: marketplace-matter-server
+        path: ./overlays/librepod
+        prune: true
+        wait: true
+        postBuild:
+          substitute:
+            BASE_DOMAIN: "${BASE_DOMAIN}"
+    kustomization: |
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - source.yaml
+        - release.yaml
