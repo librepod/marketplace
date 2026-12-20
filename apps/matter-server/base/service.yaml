@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: matter-server
+spec:
+  # No selector here, on purpose: the labels transformer adds it. The pod runs
+  # on the host network, so the Service resolves to the host IP on port 5580.
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: http
+      protocol: TCP
+      name: http

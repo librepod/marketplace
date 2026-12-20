@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: matter-server
+
+labels:
+- includeSelectors: true
+  includeTemplates: true
+  pairs:
+    app.kubernetes.io/name: matter-server
+
+configMapGenerator:
+- name: matter-server
+  envs:
+  - matter-server.env
+
+resources:
+- namespace.yaml
+- externalsecret.yaml
+- pvc.yaml
+- service.yaml
+- deployment.yaml
