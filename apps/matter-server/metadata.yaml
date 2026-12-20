@@ -63,7 +63,9 @@ spec:
         force: true                    # Force instructs the controller to recreate resources when patching fails due to an immutable field change.
         interval: 1h
         retryInterval: 2m
-        timeout: 5m
+        # Longer than the app's 15-minute startup budget: `wait: true` health-checks
+        # the Deployment, and a first start still inside that budget is not a failure.
+        timeout: 16m
         sourceRef:
           kind: OCIRepository
           name: marketplace-matter-server

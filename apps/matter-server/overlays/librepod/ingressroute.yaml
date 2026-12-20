@@ -5,7 +5,9 @@ metadata:
 # No forward-auth on purpose: the server has no authentication of its own and
 # its primary client is Home Assistant, a non-browser WebSocket client that
 # cannot pass an SSO login. The network boundary is the access control, the
-# same as for the unauthenticated host port 5580.
+# same as for the unauthenticated host port 5580: this route is meant for a
+# trusted network (LAN or tailnet), not for public exposure. Unlike rows 17
+# and 19 there is no app login behind it. Why: DECISIONS_LOG row 20.
 spec:
   entryPoints:
   - web

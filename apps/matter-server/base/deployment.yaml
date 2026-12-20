@@ -15,17 +15,27 @@ spec:
       # Consequence: port 5580 (dashboard + WebSocket API) listens on every host
       # interface. The API has no authentication of its own, so the host
       # firewall is what limits who on the LAN can reach it.
+      # Why: DECISIONS_LOG row 20.
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       initContainers:
         # The image runs as UID 1000 and refuses a data directory it cannot write.
         # init containers inherit the pod-level runAsUser; chown needs root.
+        # Best effort. On an NFS export with root-squash the chown fails with
+        # EPERM even when UID 1000 can already write there (a world-writable
+        # directory, or one chowned to 1000 on the NFS server, which is the fix
+        # for a directory it cannot write). A failed chown is therefore not
+        # fatal; the server still refuses to start if /data is not writable.
+        # Why: DECISIONS_LOG row 20.
         - name: fix-permissions
           image: busybox
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 0
-          command: ["sh", "-c", "chown -R 1000:1000 /data"]
+          command:
+            - sh
+            - -c
+            - 'chown -R 1000:1000 /data || echo "warning: could not chown /data to 1000 (root-squash on the NFS export?); continuing"'
           volumeMounts:
             - name: data
               mountPath: /data
@@ -46,11 +56,13 @@ spec:
                 optional: true
           startupProbe:
             # Upstream's own health check allows 15 minutes: first start can
-            # include a migration of Python Matter Server data.
+            # include a migration of Python Matter Server data. The kubelet's
+            # default probe timeout is 1s; upstream budgets 10s per check.
             httpGet:
               path: /health
               port: http
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 90
           livenessProbe:
             httpGet:
