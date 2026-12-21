@@ -9,7 +9,7 @@ resources:
 
 images:
 - name: ghcr.io/home-assistant/home-assistant
-  newTag: 2026.12.2
+  newTag: 2026.12.3
 
 patches:
 - path: ./patch-storage-class.yaml
