@@ -10,7 +10,7 @@ resources:
 
 images:
 - name: ghcr.io/music-assistant/server
-  newTag: 2.11.0
+  newTag: 2.11.2
 
 patches:
 - path: ./patch-storage-class.yaml
