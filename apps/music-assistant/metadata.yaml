@@ -13,7 +13,7 @@ spec:
   # Stable X.Y.Z tags only, never `latest`/`stable` (both move) nor `X.Y.ZbN`
   # builds: upstream forbids switching a data directory between the beta and
   # stable channels by changing the tag (allowedVersions in renovate.json5).
-  version: "2.11.0"
+  version: "2.11.2"
 
   source:
     type: oci-kustomize
