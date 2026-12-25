@@ -15,7 +15,7 @@ resources:
 images:
 - name: nousresearch/hermes-agent
   # renovate: datasource=docker depName=nousresearch/hermes-agent
-  newTag: "v1.0.0"
+  newTag: "v1.1.1"
 patches:
 - path: ./patch-storage-class.yaml
   target:
