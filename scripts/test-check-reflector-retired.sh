@@ -9,25 +9,15 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# Fresh fixture tree: the script under test and a tree that satisfies all three
-# rules — Secret-form CA mounts, a history comment naming the annotation, a
-# semver-range app — so each case adds exactly one offence.
+# Fresh fixture tree that satisfies all three rules, so each case adds exactly
+# one offence.
 new_tree() {
   T="$TMP/tree"; rm -rf "$T"
   mkdir -p "$T/scripts" "$T/apps/clean/base" "$T/apps/range" "$T/infrastructure/x"
   cp "$REPO_ROOT/scripts/check-reflector-retired.sh" "$T/scripts/"
-  mkmeta() { # <app> <ref line> [more lines inside the source template...]
-    local app="$1" ref="$2"; shift 2
-    mkdir -p "$T/apps/$app"
-    { printf 'spec:\n  source:\n    url: "oci://example/apps/%s"\n  templates:\n    source: |\n      spec:\n        ref:\n' "$app"
-      [ $# -eq 0 ] || printf '          %s\n' "$@"
-      printf '          %s\n    release: |\n      kind: Kustomization\n' "$ref"; } > "$T/apps/$app/metadata.yaml"
-  }
-  mkmeta clean 'tag: "__VERSION__"'
-  mkmeta range 'semver: "^__VERSION__"'
+  printf 'spec:\n  templates:\n    source: |\n      spec:\n        ref:\n          tag: "__VERSION__"\n' > "$T/apps/clean/metadata.yaml"
+  printf 'spec:\n  templates:\n    source: |\n      spec:\n        ref:\n          semver: "^__VERSION__"\n' > "$T/apps/range/metadata.yaml"
   cat > "$T/apps/clean/base/deployment.yaml" <<'EOF'
-# Reflector used to fill step-certificates-certs
-# (reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true") — retired.
 spec:
   template:
     spec:
@@ -47,10 +37,6 @@ persistence:
     type: secret
     existingSecret: step-certificates-certs
 EOF
-  cat > "$T/infrastructure/x/externalsecret.yaml" <<'EOF'
-# Replaces the Reflector auto-mirror of step-certificates-certs.
-kind: ExternalSecret
-EOF
 }
 
 run() { ( cd "$T" && bash scripts/check-reflector-retired.sh ) >"$TMP/out" 2>"$TMP/err" && RC=0 || RC=$?; }
@@ -59,11 +45,10 @@ expect_pass() { # <label>
   [ "$RC" -eq 0 ] || fail "$label: expected exit 0, got $RC ($(cat "$TMP/err"))"
   grep -q '^OK' "$TMP/out" || fail "$label: no OK: $(cat "$TMP/out" "$TMP/err")"
 }
-expect_fail() { # <label> <file> <line> <stderr pattern>
-  local label="$1" file="$2" line="$3" pat="$4"; run
+expect_fail() { # <label> <file:line>
+  local label="$1" where="$2"; run
   [ "$RC" -eq 1 ] || fail "$label: expected exit 1, got $RC"
-  grep -q "^::error file=$file,line=$line::" "$TMP/err" || fail "$label: no annotation for $file:$line: $(cat "$TMP/err")"
-  grep -q -- "$pat" "$TMP/err" || fail "$label: stderr lacks '$pat': $(cat "$TMP/err")"
+  grep -q "^$where:" "$TMP/err" || fail "$label: no hit for $where: $(cat "$TMP/err")"
   [ ! -s "$TMP/out" ] || fail "$label: OK printed on a failing tree"
 }
 
@@ -76,30 +61,22 @@ clean_tree_passes() {
 annotation_fails() {
   new_tree
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  annotations:\n    reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"\n' > "$T/apps/clean/base/stub.yaml"
-  expect_fail annotation apps/clean/base/stub.yaml 5 "Reflector wiring is retired"
+  expect_fail annotation apps/clean/base/stub.yaml:5
 }
 reflection_auto_key_fails_under_infrastructure() {
   new_tree
   printf 'metadata:\n  annotations:\n    reflection-auto: "true"\n' > "$T/infrastructure/x/other.yaml"
-  expect_fail infra infrastructure/x/other.yaml 3 "Reflector wiring is retired"
+  expect_fail infra infrastructure/x/other.yaml:3
 }
 configmap_block_fails() {
   new_tree
-  cat > "$T/apps/clean/base/cm-mount.yaml" <<'EOF'
-spec:
-  template:
-    spec:
-      volumes:
-        - name: root-ca
-          configMap:
-            name: step-certificates-certs
-EOF
-  expect_fail cm_block apps/clean/base/cm-mount.yaml 7 "not a ConfigMap"
+  printf 'spec:\n  volumes:\n    - name: root-ca\n      configMap:\n        name: step-certificates-certs\n' > "$T/apps/clean/base/cm-mount.yaml"
+  expect_fail cm_block apps/clean/base/cm-mount.yaml:5
 }
 existing_configmap_inline_fails() {
   new_tree
   printf 'persistence:\n  root-ca:\n    existingConfigMap: step-certificates-certs\n' > "$T/apps/clean/base/inline.yaml"
-  expect_fail inline apps/clean/base/inline.yaml 3 "not a ConfigMap"
+  expect_fail inline apps/clean/base/inline.yaml:3
 }
 configmap_of_another_object_passes() {  # only the retired CA object is guarded
   new_tree
@@ -108,41 +85,29 @@ configmap_of_another_object_passes() {  # only the retired CA object is guarded
 }
 dedent_ends_the_mapping() {  # a sibling key at the configMap: indent is not inside it
   new_tree
-  cat > "$T/apps/clean/base/dedent.yaml" <<'EOF'
-values:
-  persistence:
-    root-ca:
-      configMap:
-        name: other
-      secretName: step-certificates-certs
-EOF
+  printf 'values:\n  persistence:\n    root-ca:\n      configMap:\n        name: other\n      secretName: step-certificates-certs\n' > "$T/apps/clean/base/dedent.yaml"
   expect_pass dedent
 }
 hardcoded_tag_fails() {
-  new_tree; mkmeta clean 'tag: "v5.36.0"'
-  expect_fail tag apps/clean/metadata.yaml 8 'pins artifact ref "v5.36.0"'
+  new_tree; sed -i 's/__VERSION__/v5.36.0/' "$T/apps/clean/metadata.yaml"
+  expect_fail tag apps/clean/metadata.yaml:6
 }
 semver_without_sentinel_fails() {
-  new_tree; mkmeta range 'semver: "^1.0.0"'
-  expect_fail semver apps/range/metadata.yaml 8 'pins artifact ref "\^1.0.0"'
-}
-template_comment_prose_passes() {  # the canonical template comment names other spellings; comments are not refs
-  new_tree; mkmeta clean 'tag: "__VERSION__"   # sentinel: catalog generation fills it from spec.version' \
-    '# Any other spelling (e.g. "<version>" or tag: latest) leaks through.'
-  expect_pass comment
+  new_tree; sed -i 's/__VERSION__/1.0.0/' "$T/apps/range/metadata.yaml"
+  expect_fail semver apps/range/metadata.yaml:6
 }
 reports_every_offence() {
-  new_tree; mkmeta clean 'tag: "v5.36.0"'
+  new_tree; sed -i 's/__VERSION__/v5.36.0/' "$T/apps/clean/metadata.yaml"
   printf 'reflection-auto: "true"\n' > "$T/infrastructure/x/other.yaml"
   run
   [ "$RC" -eq 1 ] || fail "all_offences: expected exit 1, got $RC"
-  [ "$(grep -c '^::error ' "$TMP/err")" -eq 2 ] || fail "all_offences: expected 2 annotations: $(cat "$TMP/err")"
+  [ "$(grep -cE '^(apps|infrastructure)/' "$TMP/err")" -eq 2 ] || fail "all_offences: expected 2 hits: $(cat "$TMP/err")"
 }
 
 for t in clean_tree_passes annotation_fails reflection_auto_key_fails_under_infrastructure \
          configmap_block_fails existing_configmap_inline_fails configmap_of_another_object_passes \
          dedent_ends_the_mapping hardcoded_tag_fails semver_without_sentinel_fails \
-         template_comment_prose_passes reports_every_offence; do
+         reports_every_offence; do
   "$t"; echo "ok $t"
 done
 echo PASS

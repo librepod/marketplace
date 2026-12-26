@@ -173,15 +173,7 @@ jobs:
       - name: Check Renovate markers are extracted
         run: nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'
 
-  # Reflector is not a platform component any more (#458): an app still wired
-  # to it runs on borrowed time — the mirrored object holds content until the
-  # next pod restart, then the init container CrashLoops while Flux and Helm
-  # stay green. Fails on a Reflector annotation, a ConfigMap mount of
-  # step-certificates-certs (it is an ESO-synced Secret now), and a literal
-  # artifact tag in templates.source (installs must follow the catalog's
-  # version). Plain grep/awk: no nix-shell needed. Like the other repo-level
-  # jobs it runs on the watched paths and on the weekly sweep; infrastructure/
-  # outside system-apps is reached by the sweep.
+  # Reflector is retired (#458): bash scripts/check-reflector-retired.sh
   reflector-retired:
     runs-on: ubuntu-latest
     steps:
