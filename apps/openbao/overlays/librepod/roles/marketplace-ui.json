@@ -1,0 +1,1 @@
+{"bound_service_account_names":["marketplace-ui"],"bound_service_account_namespaces":["marketplace-ui"],"token_policies":["marketplace-ui-write-apps","marketplace-ui-system"],"token_ttl":"20m"}

@@ -1,0 +1,1 @@
+{"bound_service_account_names":["step-ca-restore"],"bound_service_account_namespaces":["step-ca"],"token_policies":["step-ca-restore"],"token_ttl":"20m"}

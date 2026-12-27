@@ -62,7 +62,7 @@
     <div class="diagram-scroll">
     <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="librepod-bootstrap-flow-title librepod-bootstrap-flow-desc">
       <title id="librepod-bootstrap-flow-title">LibrePod cold boot bootstrap dependency chain</title>
-      <desc id="librepod-bootstrap-flow-desc">Ranked dependency graph of a LibrePod cold boot: Flux applies the marketplace artifact and the system apps, the openbao-bootstrap Job provisions the KV store and Kubernetes-auth roles, producer Jobs write credential entries, External Secrets sync them to consumers, and the Git auth gate opens marketplace-ui; the accent loop marks the Job's bounded-budget retry that replaces the old terminal-deadline wedge.</desc>
+      <desc id="librepod-bootstrap-flow-desc">Ranked dependency graph of a LibrePod cold boot: Flux applies the marketplace artifact and the system apps, OpenBao self-initializes and its reconciler provisions the KV store and Kubernetes-auth roles, producer Jobs write credential entries, External Secrets sync them to consumers, and the Git auth gate opens marketplace-ui; the accent loop marks the reconciler starting a first boot over when it keeps failing before Handover.</desc>
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
           <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -110,15 +110,15 @@
       <rect x="782" y="517" width="36" height="13" fill="#f5f5f5"/>
       <text x="800" y="527" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">GATE</text>
 
-      <!-- Cycle: the Job retry self-loop, out the left edge of openbao-bootstrap -->
+      <!-- Cycle: the start-over self-loop, out the left edge of the openbao reconciler -->
       <path d="M 316 228 H 188 Q 180 228 180 236 V 260 Q 180 268 188 268 H 308" fill="none" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
       <rect x="210" y="278" width="64" height="13" fill="#f5f5f5"/>
-      <text x="242" y="288" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RETRY ×6</text>
+      <text x="242" y="288" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">START OVER</text>
 
       <!-- Callout (italic serif) -->
-      <text x="104" y="330" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">A hung wait once burned the terminal 900 s</text>
-      <text x="104" y="348" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">deadline and wedged everything downstream —</text>
-      <text x="104" y="366" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">the budget exits early; backoff retries.</text>
+      <text x="104" y="330" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">A first boot still failing after 5 minutes</text>
+      <text x="104" y="348" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">before Handover discards its store and</text>
+      <text x="104" y="366" fill="#4f5d75" font-size="13" font-family="'Instrument Serif', serif" font-style="italic">self-inits again; after it, only retries.</text>
 
       <!-- boot (input) -->
       <rect x="444" y="76" width="200" height="56" rx="6" fill="#f5f5f5"/>
@@ -130,15 +130,15 @@
       <text x="544" y="112" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Cold boot</text>
       <text x="544" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">NixOS · k3s · Flux sync</text>
 
-      <!-- openbao-bootstrap Job (backend; carries the retry cycle) -->
+      <!-- openbao reconciler (backend; carries the start-over cycle) -->
       <rect x="316" y="216" width="200" height="56" rx="6" fill="#f5f5f5"/>
       <rect x="316" y="216" width="200" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
       <rect x="324" y="222" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
-      <text x="338" y="231" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">JOB</text>
+      <text x="338" y="231" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">POD</text>
       <rect x="484" y="224" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
       <text x="498" y="233" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">1 IN</text>
-      <text x="416" y="252" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">openbao-bootstrap</text>
-      <text x="416" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">init · KV engines · roles</text>
+      <text x="416" y="252" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">openbao reconciler</text>
+      <text x="416" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">self-init · KV engines · roles</text>
 
       <!-- system apps (backend) -->
       <rect x="572" y="216" width="200" height="56" rx="6" fill="#f5f5f5"/>
@@ -214,7 +214,7 @@
       <text x="376" y="641" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">KV store</text>
 
       <line x1="476" y1="638" x2="504" y2="638" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="5,4"/>
-      <text x="512" y="641" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Job retry (budget → backoff)</text>
+      <text x="512" y="641" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Start-over before Handover</text>
 
       <text x="1010" y="641" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" font-style="italic">Badges count incoming dependencies.</text>
     </svg>

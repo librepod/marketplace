@@ -1,0 +1,28 @@
+name: openbao-selfheal
+
+# Boots apps/openbao's chart and reconciler on k3d through every first-boot
+# failure (scripts/test-openbao-selfheal.sh). Tier 2 cannot gate these
+# manifests: it bootstraps from the released artifacts.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "apps/openbao/**"
+      - "scripts/test-openbao-selfheal.sh"
+      - ".github/workflows/openbao-selfheal.yaml"
+  workflow_dispatch:
+
+jobs:
+  selfheal:
+    name: OpenBao first boot self-heals
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      # helm, kustomize, yq and kubectl are preinstalled on ubuntu-latest.
+      - name: Install k3d (pinned)
+        run: curl -sSfL https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
+
+      - name: Run the self-heal scenarios
+        run: bash scripts/test-openbao-selfheal.sh

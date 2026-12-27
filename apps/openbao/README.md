@@ -13,88 +13,101 @@ the dedicated `openbao-seal` PVC (128Mi). The key is generated once by the
 back **unsealed automatically** after pod restarts and node reboots.
 
 > **Trust caveat**: the seal key sits on the NFS volume; anyone with
-> cluster-admin or NFS access can read it and unseal the data. The bootstrap
-> Job additionally mirrors the credentials (root token + recovery keys) to
-> `credentials.json` on the same volume so reinstalls can restore them — NFS
-> access therefore yields the root token directly. On a single-tenant
-> LibrePod cluster this is the same trust domain as every other PVC-backed
-> secret. Back up the seal key file together with the data volume — losing
-> both the key and the recovery keys means the data is unrecoverable.
+> cluster-admin or NFS access can read it and unseal the data. On a
+> single-tenant LibrePod cluster this is the same trust domain as every other
+> PVC-backed secret. There is no root token and no recovery key anywhere, so
+> the seal key is the only thing that unlocks the data: back it up together
+> with the data volume.
 
 Key rotation is supported by the seal itself: generate a new key, then set
 `current_key` to the new file and `previous_key` to the old one (with
 matching `*_key_id` labels) and restart the server.
 
-## First boot
+## First boot: self-init and the reconciler
 
-The `openbao-credentials` Job runs after deployment and does everything
-idempotently:
+Nothing outside the pod bootstraps OpenBao, and nothing ever needs a human:
 
-1. `bao operator init` (once) — the **root token** and **recovery keys** are
-   stored in the `openbao-credentials` Secret in this namespace **and
-   mirrored to `credentials.json` on the seal PVC**, which is what makes
-   reinstalls self-healing (see below). Extract them and store them somewhere
-   safe; optionally delete the Secret:
-   ```sh
-   kubectl get secret openbao-credentials -n openbao \
-     -o jsonpath='{.data.recovery-keys}' | base64 -d
-   ```
-2. enables the **KV v2 engines at `apps/`** (app secrets, readable by ESO)
-   and **`system/`** (infrastructure/DR secrets that regular apps must not
-   see — e.g. the step-ca CA backup)
-3. enables the **Kubernetes auth method** (no static reviewer JWT — the
-   server ServiceAccount holds `system:auth-delegator` via the chart)
-4. writes the policies and roles. Policies are site-specific: every `*.hcl`
-   in the overlay's `policies/` dir is mounted into the Job and written as
-   an OpenBao policy named after its file:
-   - `eso-read-apps` ← role `external-secrets` (SA `openbao-eso`, ns `openbao`):
-     **read** `apps/*`
-   - `marketplace-ui-write-apps` + `marketplace-ui-system` ← role
-     `marketplace-ui` (SA `marketplace-ui`, ns `marketplace-ui`):
-     **create/update** `apps/*`, and **create/update/read**
-     `system/marketplace-ui/*` (the first-run onboarding record) and
-     `system/admin` (Casdoor's machine-generated admin password)
-   - `step-certificates-write-apps` + `step-ca-backup` ← role
-     `step-certificates` (SA `step-ca-bootstrap-step-issuer`, ns `step-ca`):
-     **create/update** `apps/step-ca` (public certs) and `system/step-ca`
-     (full CA backup) — see "LibrePod CA distribution" below
-   - `step-ca-restore` ← role `step-ca-restore` (SA `step-ca-restore`,
-     ns `step-ca`): **read** `system/step-ca` only — the step-ca
-     initContainer restoring the CA from backup on an empty PVC
-5. enables the **file audit device** at `/openbao/audit/audit.log`
+1. `seal-key-init` creates the seal key once and, on a data volume with no
+   store yet, the **Handover marker** `/openbao/data/bootstrapping`.
+2. The server's **self-init** (`initialize "admin"` in the server config in
+   `base/helmrelease.yaml`) runs once, on empty storage, before the API
+   listens. It enables the **Kubernetes auth method** (no CA pinned: the
+   pod's own CA is used, so logins survive a restore onto a new cluster; no
+   static reviewer JWT: the chart binds the server ServiceAccount to
+   `system:auth-delegator`) and writes the `librepod-admin` policy and role.
+   No root token is kept.
+3. The **reconciler** sidecar (`overlays/librepod/reconcile.sh`) logs in as
+   `librepod-admin` with the pod's own ServiceAccount and, every 10 s when
+   its ConfigMap changed, applies: KV v2 engines at **`apps/`** (app secrets,
+   readable by ESO) and **`system/`** (infrastructure/DR secrets regular apps
+   must not see, e.g. the step-ca CA backup), the policies, then removes the
+   Handover marker, then writes the consumer roles. The pod is Ready only
+   when the last pass succeeded.
 
-There is deliberately **no OIDC/SSO auth method**: configuring one would
-make the bootstrap depend on the IdP chain (the step-ca CA +
-casdoor-sso-controller) and order openbao behind step-issuer → casdoor.
-openbao is a system app and stays independent of all of that — see
-"Login (token)" below.
+Before Handover the store holds nothing that cannot be recreated. If a first
+boot keeps failing for 5 minutes (a self-init that failed or was cut off, an
+unusable store), the reconciler discards the store and kills the server,
+which restarts on empty storage and self-inits again. After Handover the
+store is never discarded; failures only retry.
 
-## Login (token)
+`librepod-admin` can manage mounts, policies and roles, nothing else: no
+`delete`, no secret paths, no auth config, and it is denied changes to its
+own policy and role. So no ConfigMap content can lock the reconciler out or
+destroy data.
 
-openbao performs its own authentication; with no OIDC method configured,
-login is token-based:
+### Policies and roles
 
-- the **root token** is in `Secret/openbao-credentials` (key `root-token`,
-  namespace `openbao`):
+Every `*.hcl` and `*.json` listed in the overlay's `openbao-reconcile`
+ConfigMap becomes a policy or a Kubernetes auth role named after its file.
+Edits apply live, within about 30 s, with no restart and no version bump.
+Nothing is pruned: a role or policy dropped from the ConfigMap stays in
+OpenBao (harmless once its ServiceAccount is gone).
+
+- `eso-read-apps` ← role `external-secrets` (SA `openbao-eso`, ns `openbao`):
+  **read** `apps/*`
+- `marketplace-ui-write-apps` + `marketplace-ui-system` ← role
+  `marketplace-ui` (SA `marketplace-ui`, ns `marketplace-ui`):
+  **create/update/read** `apps/*`, `system/marketplace-ui/*` (the first-run
+  onboarding record) and `system/admin` (Casdoor's machine-generated admin
+  password)
+- `step-certificates-write-apps` + `step-ca-backup` ← role
+  `step-certificates` (SA `step-ca-bootstrap-step-issuer`, ns `step-ca`):
+  **create/update** `apps/step-ca` (public certs) and `system/step-ca`
+  (full CA backup), see "LibrePod CA distribution" below
+- `step-ca-restore` ← role `step-ca-restore` (SA `step-ca-restore`,
+  ns `step-ca`): **read** `system/step-ca` only, for the step-ca
+  initContainer restoring the CA from backup on an empty PVC
+- `gogs-write-apps` ← role `gogs` (SA `gogs-publish-source-auth`, ns
+  `gogs`): **write** `apps/user-apps-source` only
+
+There is deliberately **no OIDC/SSO auth method**: it would make openbao
+depend on the IdP chain (the step-ca CA + casdoor-sso-controller). openbao is
+a system app and stays independent of all of that.
+
+## Access
+
+There is no root token, no recovery key and no browser route. Maintainers log
+in with a ServiceAccount token, through the same roles the platform uses:
+
+- **Inspect** mounts, policies and roles as `librepod-admin`, from the
+  reconciler container:
   ```sh
-  kubectl -n openbao get secret openbao-credentials \
-    -o jsonpath='{.data.root-token}' | base64 -d
+  kubectl -n openbao exec openbao-0 -c reconciler -- sh -c \
+    'BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=librepod-admin jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token) && export BAO_TOKEN && bao list auth/kubernetes/role'
   ```
-  Paste it into the UI (method **Token**) or `bao login <token>`.
-- lost token? Mint a new root from the **recovery keys** (stored with the
-  first-boot credentials, `Secret/openbao-credentials` key `recovery-keys`)
-  via `bao operator generate-root`, or run it in-pod:
-  `kubectl -n openbao exec openbao-0 -- bao operator generate-root -init`.
+- **Read or seed** an app's entry as `marketplace-ui`:
+  ```sh
+  JWT=$(kubectl -n marketplace-ui create token marketplace-ui)
+  kubectl -n openbao exec openbao-0 -c openbao -- sh -c \
+    'BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=marketplace-ui jwt="$1") && export BAO_TOKEN && bao kv put apps/<app> KEY=value' _ "$JWT"
+  ```
 
-The audit device logs token usage without a human identity — the trade-off
-for openbao staying independent of the IdP chain.
+## Audit log
 
-## Audit logs (10Gi, 30 day retention)
-
-The file audit device has no built-in rotation; the
-`openbao-audit-rotation` CronJob runs daily at 03:17 UTC, renames the active
-log, sends the server a SIGHUP (documented re-open mechanism) and deletes
-rotated files older than 30 days.
+The declarative `stdout` audit device writes the audit trail to the server
+container's log (`kubectl -n openbao logs openbao-0 -c openbao`), so there is
+no audit volume and nothing to rotate. Entries carry the role and
+ServiceAccount, not a human identity.
 
 ## External Secrets integration
 
@@ -157,33 +170,26 @@ ESO re-syncs consumers per their `refreshInterval`.
 
 ## TLS
 
-No dedicated certificate: the browser route rides the cluster's shared
-default wildcard cert (Traefik default TLS store — same step-ca issuer, so
-no trust change). All machine traffic is in-cluster HTTP
-(`http://openbao.openbao.svc:8200`), so nothing else consumes TLS here.
-The IngressRoute is TLS-only on `websecure` — there is intentionally no
-plain-HTTP route.
+All traffic is in-cluster HTTP (`http://openbao.openbao.svc:8200`); there is
+no IngressRoute and nothing consumes TLS here.
 
 ## Version bumps
 
-Update together: `metadata.yaml` `spec.version`, the overlay
-`patch-helmrelease.yaml` `server.image.tag` and
-`injector.agentImage.tag`, the overlay `images[].newTag` (bootstrap Job),
-and review the pinned chart `version: "~0.30.0"`.
+Update together: `metadata.yaml` `spec.version` and the overlay
+`patch-helmrelease.yaml` chart `version` (the chart's baked appVersion is the
+server and reconciler image). The PR runs `scripts/test-openbao-selfheal.sh`,
+which boots the new chart through every first-boot failure.
 
 ## Operational notes
 
-- **Sealed pod?** With the static seal this should not happen; if the seal
-  key file was lost, use the recovery keys with
-  `bao operator generate-root` for root access, but the storage master key
-  cannot be recovered without the seal key.
-- **Reinstall (self-healing)**: NFS rebinds same-named PVCs, so the seal key,
-  the data **and the mirrored credentials** all survive reinstalls. On
-  reinstall the bootstrap Job restores the `openbao-credentials` Secret from
-  the seal-volume copy and re-applies the configuration idempotently — the
-  server auto-unseals and admin access is preserved, no manual steps. If the
-  data PVC alone is wiped, the Job detects the stale credentials, removes the
-  seal-volume copy and instructs a fresh init; wiping only the seal PVC
-  bricks the data (the master key cannot be unwrapped).
+- **Sealed pod?** With the static seal this should not happen. If the seal
+  key file is lost after Handover, the data cannot be decrypted by anyone.
+- **Reinstall**: NFS rebinds same-named PVCs, so the seal key and the data
+  survive; self-init is skipped on the existing store and the reconciler
+  re-applies the ConfigMap. No Secret is involved, no manual step.
+- **Device restore**: the same holds on a new cluster, because the Kubernetes
+  auth method uses the pod's CA rather than a pinned one.
+- **Tests**: `bash scripts/test-openbao-selfheal.sh` runs the first-boot
+  failures, restart, Reinstall, Device restore and live edits on k3d.
 - **HA**: intentionally single-replica — Raft/integrated storage on NFS is a
   corruption risk and there is no quorum on single-device clusters.

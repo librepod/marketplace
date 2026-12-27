@@ -846,13 +846,12 @@ Inline `values` merge **after** `valuesFrom`, so a key present in both makes the
 
 ### Verifying a settings-consuming app
 
-Manual `kubectl` verification must **seed OpenBao first** — put at least the keys the app consumes into its entry, or the pod sits in `CreateContainerConfigError` until ESO syncs. Use the root token from `Secret openbao-credentials` (key `root-token`, namespace `openbao`) to exec `bao kv put` in the `openbao-0` pod:
+Manual `kubectl` verification must **seed OpenBao first** — put at least the keys the app consumes into its entry, or the pod sits in `CreateContainerConfigError` until ESO syncs. OpenBao has no root token: log in as role `marketplace-ui` with a token for its ServiceAccount, then `bao kv put` in the `openbao-0` pod:
 
 ```bash
-TOKEN=$(kubectl --kubeconfig ~/.kube/librepod-dev.config -n openbao \
-  get secret openbao-credentials -o jsonpath='{.data.root-token}' | base64 -d)
-kubectl --kubeconfig ~/.kube/librepod-dev.config -n openbao exec openbao-0 -- \
-  env BAO_TOKEN="$TOKEN" bao kv put apps/<app-name> KEY1=value1 KEY2=value2
+JWT=$(kubectl --kubeconfig ~/.kube/librepod-dev.config -n marketplace-ui create token marketplace-ui)
+kubectl --kubeconfig ~/.kube/librepod-dev.config -n openbao exec openbao-0 -c openbao -- sh -c \
+  'BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=marketplace-ui jwt="$1") && export BAO_TOKEN && bao kv put apps/<app-name> KEY1=value1 KEY2=value2' _ "$JWT"
 ```
 
 (Marketplace installs do this for you — this only matters for hand-applied test deployments.)

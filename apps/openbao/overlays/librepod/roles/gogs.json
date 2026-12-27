@@ -1,0 +1,1 @@
+{"bound_service_account_names":["gogs-publish-source-auth"],"bound_service_account_namespaces":["gogs"],"token_policies":["gogs-write-apps"],"token_ttl":"20m"}
