@@ -60,11 +60,21 @@ refuses() {
   if out=$(admin "$1" 2>&1); then fail "librepod-admin was allowed: $1"; fi
   grep -q 'permission denied' <<<"$out" || fail "expected permission denied for: $1; got: $out"
 }
+admin_is_narrow() {
+  refuses 'echo "path \"*\" { capabilities = [\"sudo\"] }" | bao policy write librepod-admin -'
+  refuses 'bao write auth/kubernetes/role/librepod-admin token_ttl=1h'
+  refuses 'bao read auth/kubernetes/config'
+  refuses 'bao read apps/data/selfheal'
+  refuses 'bao secrets disable apps'
+}
+# as_token <token> <shell>: run <shell> in the server container with <token>.
+as_token() { k -n openbao exec openbao-0 -c openbao -- sh -c "BAO_TOKEN=$1 && export BAO_TOKEN && $2"; }
 
 step "render apps/openbao/overlays/librepod"
 kustomize build apps/openbao/overlays/librepod > "$T/overlay.yaml"
 hr='select(.kind == "HelmRelease")'
 cm='select(.kind == "ConfigMap" and .metadata.name == "openbao-reconcile")'
+release=$(yq "$hr | .spec.releaseName // .metadata.name" "$T/overlay.yaml")
 yq "$hr | .spec.values" "$T/overlay.yaml" > "$T/values.yaml"
 yq -i '.injector.enabled = false |
   (.server.extraContainers[] | select(.name == "reconciler") | .env) += [{"name": "WIPE_AFTER", "value": "'"$WIPE_AFTER"'"}]' "$T/values.yaml"
@@ -80,6 +90,18 @@ want_roles=$({ yq "$cm | .data | keys | .[]" "$T/objects.yaml" | sed -n 's/\.jso
 leaks=$(yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")' "$T/overlay.yaml" |
   grep -n '\${' | grep -v '\${BASE_DOMAIN[}:]' || true)
 [ -z "$leaks" ] || { echo "$leaks" >&2; fail "Flux postBuild would rewrite the lines above: annotate their object substitute: disabled"; }
+
+# The pre-change release, for the old-style Device scenario. CI checks out depth 1.
+OLD=733fa56661915d4cd561f947928e0e9448b3f0c4
+git cat-file -e "$OLD^{commit}" 2>/dev/null || git fetch -q --depth=1 origin "$OLD"
+mkdir "$T/old"
+git archive "$OLD" apps/openbao | tar -x -C "$T/old"
+kustomize build "$T/old/apps/openbao/overlays/librepod" > "$T/old/overlay.yaml"
+yq "$hr | .spec.values | .injector.enabled = false" "$T/old/overlay.yaml" > "$T/old/values.yaml"
+# k3d has no IngressRoute CRD
+yq 'select(.kind != "HelmRelease" and .kind != "HelmRepository" and .kind != "IngressRoute")' "$T/old/overlay.yaml" > "$T/old/objects.yaml"
+helm pull openbao --repo "$(yq 'select(.kind == "HelmRepository") | .spec.url' "$T/old/overlay.yaml")" \
+  --version "$(yq "$hr | .spec.chart.spec.version" "$T/old/overlay.yaml")" --untar -d "$T/old" >/dev/null
 
 cluster() {
   k3d cluster create "$CL" --image "$K3S_IMAGE" --no-lb --api-port 127.0.0.1:0 \
@@ -117,9 +139,17 @@ EOF
 install() {
   k apply -f - < "$T/objects.yaml" >/dev/null
   [ -z "${2:-}" ] || k apply -f - < "$2" >/dev/null
-  helm template openbao "$T/openbao" -n openbao -f "${1:-$T/values.yaml}" --skip-tests | k apply -n openbao -f - >/dev/null
+  helm template "$release" "$T/openbao" -n openbao -f "${1:-$T/values.yaml}" --skip-tests | k apply -n openbao -f - >/dev/null
 }
 uninstall() { k delete ns openbao --wait --timeout=180s >/dev/null; }
+old_chart() { helm template openbao "$T/old/openbao" -n openbao -f "$T/old/values.yaml" --skip-tests; }
+old_install() { k apply -f - < "$T/old/objects.yaml" >/dev/null; old_chart | k apply -n openbao -f - >/dev/null; }
+# What the rename's helm uninstall and Flux's prune delete: all but the namespace and the claims.
+old_uninstall() {
+  { old_chart; echo ---; yq 'select(.kind != "Namespace" and .kind != "PersistentVolumeClaim")' "$T/old/objects.yaml"; } |
+    k delete -n openbao --ignore-not-found --wait -f - >/dev/null
+  k -n openbao wait --for=delete pod/openbao-0 --timeout=120s >/dev/null 2>&1 || true  # else ready() sees the old pod
+}
 wipe() { uninstall; k delete pv --all >/dev/null; on_node "rm -rf $STORE"; }  # a device that never booted
 
 check_store() {
@@ -143,11 +173,7 @@ ui 'bao kv put apps/selfheal v=one' >/dev/null || fail "marketplace-ui cannot wr
 [ "$(value)" = one ] || fail "external-secrets cannot read what marketplace-ui wrote"
 [ -z "$(k -n openbao get secrets -o name)" ] || fail "Secrets exist in namespace openbao"
 k -n openbao logs openbao-0 -c openbao | grep '"type":"response"' >/dev/null || fail "no audit entries on the server's stdout"
-refuses 'echo "path \"*\" { capabilities = [\"sudo\"] }" | bao policy write librepod-admin -'
-refuses 'bao write auth/kubernetes/role/librepod-admin token_ttl=1h'
-refuses 'bao read auth/kubernetes/config'
-refuses 'bao read apps/data/selfheal'
-refuses 'bao secrets disable apps'
+admin_is_narrow
 
 step "restart: unseals by itself, keeps its data, no new marker"
 k -n openbao delete pod openbao-0 --wait >/dev/null
@@ -241,5 +267,35 @@ k -n openbao annotate pod openbao-0 selfheal/poke="$(date +%s)" --overwrite >/de
 waitfor 300 "the fixed policies to converge" ready
 ! marker || fail "the Handover marker outlived a successful first boot"
 check_store
+
+step "old-style Device: the pre-change release upgrades by itself"
+wipe
+old_install
+job_done() { [ "$(k -n openbao get job openbao-bootstrap -o jsonpath='{.status.succeeded}')" = 1 ]; }
+waitfor 900 "the old bootstrap Job to complete" job_done
+root=$(k -n openbao get secret openbao-credentials -o jsonpath='{.data.root-token}' | base64 -d)
+probe=$(as_token "$root" 'bao token create -orphan -field=token')  # test-only: outlives the root token's revoke
+ui 'bao kv put apps/selfheal v=one' >/dev/null || fail "marketplace-ui cannot write apps/ on the old release"
+vol=$(k -n openbao get pvc data-openbao-0 -o jsonpath='{.spec.volumeName}')
+on_node "test -s $SEAL/credentials.json" || fail "the old release left no credentials.json to adopt from"
+old_uninstall
+install
+waitfor 600 "the old store to be adopted and go Ready" ready
+[ "$(value)" = one ] || fail "the value did not survive the upgrade"
+[ "$(k -n openbao get pvc data-openbao-0 -o jsonpath='{.spec.volumeName}')" = "$vol" ] || fail "the upgrade bound a new data volume"
+! on_node "test -e $SEAL/credentials.json" || fail "credentials.json outlived the adoption"
+! as_token "$root" 'bao token lookup' >/dev/null 2>&1 || fail "the old root token still works"
+ca=$(as_token "$probe" 'bao read -field=kubernetes_ca_cert auth/kubernetes/config') || fail "the probe token cannot read the auth config"
+[ -z "$ca" ] || fail "the CA is still pinned"
+! marker || fail "an adopted store got the Handover marker"
+check_store
+admin_is_narrow
+printf '{"root_token":"%s"}' "$root" |   # a crash after the revoke: the file outlived it
+  on_node "cat > $SEAL/credentials.json && chown 100:1000 $SEAL/credentials.json && chmod 600 $SEAL/credentials.json"
+k -n openbao delete pod openbao-0 --wait >/dev/null
+gone() { ! on_node "test -e $SEAL/credentials.json"; }
+waitfor 180 "Ready with a dead token left behind" ready
+waitfor 30 "the dead token's file to be deleted" gone
+as_token "$probe" 'bao token revoke -self' >/dev/null
 
 step "PASS: every scenario converged with nobody acting"
