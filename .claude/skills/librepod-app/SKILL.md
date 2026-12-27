@@ -635,8 +635,6 @@ spec:
         - release.yaml
 ```
 
-> **Helm-chart apps keep `wait: true` and no `healthChecks`.** Flux's check stops at the HelmRelease; marketplace-ui reads the workloads Helm rendered (by helm-controller's `helm.toolkit.fluxcd.io/name` label) and their pods itself, for user and System apps (`docs/DECISIONS_LOG.md` row 21). Don't hand-list chart workloads.
-
 > **Renovate marker contract.** `# renovate: datasource=<docker|github-releases|helm|…> depName=<name>[ registryUrl=<url>][ extractVersion=<regex>]` — field order is fixed; the captured value is the `version:` line (one token, quotes optional, a trailing comment is fine). Own line, **directly above `version:`**. Other hints go **above the marker**: `# serge: notesRepo=…` is grepped anywhere in the file by the AI reviewer, so its position is free — put it before (`apps/collie/metadata.yaml` is the in-tree example). The regex tolerates full comment lines between the marker and `version:` (since #409), so an existing `# serge:` line there is **valid — leave it where it is** (moving it re-publishes the app artifact for nothing). A non-comment line between the two breaks the match and Renovate silently stops tracking the dep — `nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'` fails on that, and `validate-apps.yaml` runs it on every PR that touches one of its `paths:` filters (`apps/*/metadata.yaml`, `apps/*/{base,overlays,components}/**`, `components/**`, `infrastructure/system-apps/**`, `scripts/**`, `renovate.json5`) and on the weekly sweep — a PR touching none of those never runs it.
 
 > **Self-built apps (marketplace-ui, casdoor-sso-controller) have TWO versions.**

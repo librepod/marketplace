@@ -10,6 +10,11 @@ const mockListDeployments = vi.fn();
 const mockListStatefulSets = vi.fn();
 const mockListDaemonSets = vi.fn();
 const mockListPods = vi.fn();
+const WORKLOAD_LISTS = [
+  mockListDeployments,
+  mockListStatefulSets,
+  mockListDaemonSets,
+];
 vi.mock('@kubernetes/client-node', () => ({
   KubeConfig: vi.fn().mockImplementation(() => ({
     loadFromCluster: vi.fn(),
@@ -81,12 +86,7 @@ describe('FluxStatusService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    for (const m of [
-      mockListDeployments,
-      mockListStatefulSets,
-      mockListDaemonSets,
-      mockListPods,
-    ]) {
+    for (const m of [...WORKLOAD_LISTS, mockListPods]) {
       m.mockReset().mockResolvedValue({ items: [] });
     }
     module = await Test.createTestingModule({
@@ -256,11 +256,7 @@ describe('FluxStatusService', () => {
       expect(await service.getStatusFor('gatus')).toBe('running');
       const selector =
         'helm.toolkit.fluxcd.io/name=gatus,helm.toolkit.fluxcd.io/namespace=gatus';
-      for (const m of [
-        mockListDeployments,
-        mockListStatefulSets,
-        mockListDaemonSets,
-      ]) {
+      for (const m of WORKLOAD_LISTS) {
         expect(m).toHaveBeenCalledWith({ labelSelector: selector });
       }
       expect(mockListPods).not.toHaveBeenCalled();

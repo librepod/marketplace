@@ -5,6 +5,7 @@ import {
   AppsV1Api,
   CoreV1Api,
   type V1Pod,
+  type V1PodList,
 } from '@kubernetes/client-node';
 import type { AppStatus, FluxCondition } from './installed.types';
 
@@ -159,11 +160,13 @@ export class FluxStatusService implements OnModuleInit {
     const status = this.deriveStatusFromConditions(conditions);
     if (status !== 'running' || releases.length === 0) return status;
     try {
-      const results = await Promise.all(
-        releases.map((r) => this.statusOfHelmWorkloads(r)),
-      );
-      if (results.includes('error')) return 'error';
-      return results.includes('installing') ? 'installing' : 'running';
+      const unready = (
+        await Promise.all(
+          releases.map((r) => this.podsOfUnreadyWorkloads(r.name, r.namespace)),
+        )
+      ).flat();
+      if (unready.some((pods) => pods.items.some(isStuck))) return 'error';
+      return unready.length > 0 ? 'installing' : status;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(
@@ -173,10 +176,11 @@ export class FluxStatusService implements OnModuleInit {
     }
   }
 
-  private async statusOfHelmWorkloads({
-    name,
-    namespace,
-  }: HelmReleaseRef): Promise<AppStatus> {
+  /** Pods of the release's workloads that are not at their replica count. */
+  private async podsOfUnreadyWorkloads(
+    name: string,
+    namespace: string,
+  ): Promise<V1PodList[]> {
     // helm-controller stamps these labels on every object it renders (not on pods).
     const labelSelector = `helm.toolkit.fluxcd.io/name=${name},helm.toolkit.fluxcd.io/namespace=${namespace}`;
     const [deployments, statefulSets, daemonSets] = await Promise.all([
@@ -199,19 +203,21 @@ export class FluxStatusService implements OnModuleInit {
     ];
     // Unready is normal while pods start (reboot, restart, upgrade): only a pod
     // that cannot recover by itself turns the app to error.
-    for (const w of unready) {
-      const matchLabels = w.spec?.selector?.matchLabels;
-      // shortcut: a matchExpressions-only selector reads as installing, never error; handle it if a chart ships one
-      if (!matchLabels || !w.metadata?.namespace) continue;
-      const pods = await this.coreApi.listNamespacedPod({
-        namespace: w.metadata.namespace,
-        labelSelector: Object.entries(matchLabels)
-          .map(([k, v]) => `${k}=${v}`)
-          .join(','),
-      });
-      if (pods.items.some(isStuck)) return 'error';
-    }
-    return unready.length > 0 ? 'installing' : 'running';
+    return Promise.all(
+      unready.flatMap((w) => {
+        const matchLabels = w.spec?.selector?.matchLabels;
+        // shortcut: a matchExpressions-only selector reads as installing, never error; handle it if a chart ships one
+        if (!matchLabels || !w.metadata?.namespace) return [];
+        return [
+          this.coreApi.listNamespacedPod({
+            namespace: w.metadata.namespace,
+            labelSelector: Object.entries(matchLabels)
+              .map(([k, v]) => `${k}=${v}`)
+              .join(','),
+          }),
+        ];
+      }),
+    );
   }
 
   private deriveStatusFromConditions(conditions: FluxCondition[]): AppStatus {
