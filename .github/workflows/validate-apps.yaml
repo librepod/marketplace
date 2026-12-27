@@ -172,6 +172,11 @@ jobs:
           nix_path: nixpkgs=channel:nixos-26.05
       - name: Check Renovate markers are extracted
         run: nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'
+      # Flux ignores spec.healthChecks under spec.wait: true, so a release
+      # template with both reads like a health check and asserts nothing — the
+      # first shape proposed for #459.
+      - name: Check release templates for inert health checks
+        run: nix-shell shell.nix --run 'bash scripts/check-release-health-checks.sh'
 
   # Reflector is retired (#458): bash scripts/check-reflector-retired.sh
   reflector-retired:

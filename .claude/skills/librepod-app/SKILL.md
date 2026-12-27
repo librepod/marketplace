@@ -623,7 +623,9 @@ spec:
           name: marketplace-<app-name>
         path: ./overlays/librepod
         prune: true
-        wait: true
+        wait: true                    # Health-checks every applied object. Helm-type apps use
+                                      # `wait: false` + `healthChecks` instead — see "Helm-type
+                                      # apps" below the Key points.
         postBuild:
           substitute:
             BASE_DOMAIN: "${BASE_DOMAIN}"
@@ -670,6 +672,37 @@ spec:
 
 **Important — two different "kustomization" concepts:**
 The `overlays/librepod/kustomization.yaml` file in each app is a plain **Kustomize** config (`kustomize.config.k8s.io/v1beta1`) — it has no `postBuild` field. Variable substitution happens in the **FluxCD Kustomization** CRD (`kustomize.toolkit.fluxcd.io/v1`) defined in `templates.release` above. These are two completely different resource types that happen to share a name.
+
+### Helm-type apps: `wait: false` + `healthChecks`, not `wait: true`
+
+`wait: true` health-checks every object the Kustomization applies. For a Kustomize-type app that includes its Deployment, so the template above is correct there. A Helm-type app applies only the HelmRelease: its workloads are created one level down by Helm and are never assessed, and the HelmRelease's `Ready` condition stays `True` after a successful upgrade whatever the pods do. Gatus showed `running` in "My Apps" for more than a day with its pod in CrashLoopBackOff (#459). **Flux ignores `healthChecks` under `wait: true`**, so adding one to the standard template changes nothing. Replace `wait: true` with:
+
+```yaml
+        wait: false
+        healthChecks:
+          - apiVersion: helm.toolkit.fluxcd.io/v2
+            kind: HelmRelease
+            name: <app-name>              # the HelmRelease's metadata.name
+            namespace: <app-name>
+          - apiVersion: apps/v1            # one entry per workload the chart renders
+            kind: Deployment               # Deployment | StatefulSet | DaemonSet
+            name: <workload>
+            namespace: <app-name>
+```
+
+- **Order and coverage.** List the HelmRelease first — its failure message says why the install failed, where a workload check on a chart that never installed only says `NotFound` — then every Deployment, StatefulSet and DaemonSet the chart renders, plus any workload the overlay adds itself (a bundled postgres). Take the names from the pinned chart, never from a sibling app:
+
+  ```bash
+  kustomize build apps/<name>/overlays/librepod \
+    | yq eval-all --no-doc -o=json -I=0 'select(.kind=="HelmRelease") | .spec.values // {}' > values.json
+  helm template <release-name> <pinned-chart.tgz> -n <namespace> -f values.json --skip-schema-validation
+  ```
+
+- **A chart bump is a re-list step.** Render the new chart version and diff the workload names. A renamed workload leaves the app `Ready=False` naming the missing resource (loud); a workload the new chart adds goes unchecked until it is listed (silent).
+- **What not to list.** Secrets, CA bundles and PVCs the workloads mount: a workload that cannot get them is not Ready. CronJobs: Flux's CronJob check passes with active and with failing jobs alike (measured on v1.9.6), so listing one asserts nothing. List an in-inventory Job only when its success is part of "installed" (`openbao`'s bootstrap).
+- **When readiness is evaluated.** On each reconcile: every `interval` while healthy, every `retryInterval` while unhealthy. A workload that dies after a successful install is reported at the next `interval` tick (up to an hour), then re-checked until it recovers — no reinstall, and nothing is recreated or rolled back: the check only reports.
+- **Cold install.** A listed target that does not exist yet is polled until `timeout`, so the app stays `installing` while Helm creates the workloads; an unready one turns the Kustomization `Ready=False` after `timeout`, which "My Apps" shows as `error`.
+- `scripts/check-release-health-checks.sh` (run by `validate-apps`) fails a `healthChecks` block that sits under `wait: true`.
 
 ---
 
@@ -1340,7 +1373,7 @@ If no, leave it running. Note that the namespace now exists on the cluster and F
 3. **Confirm with user**: present a summary of what will be created (name, image, port, storage, SSO approach, deployment type) and wait for approval before writing any files
 4. **Create base**: `namespace.yaml`, `deployment.yaml`+`service.yaml` (or `ocirepository.yaml`+`helmrelease.yaml`), optionally `pvc.yaml`, `.env`, `externalsecret.yaml`, `kustomization.yaml`. If the app bundles a PostgreSQL database with a `DB_PASSWORD` settings item, the postgres Deployment MUST include the `converge-db-password` container (see [Bundled PostgreSQL](#bundled-postgresql))
 5. **Create overlay**: `kustomization.yaml` (with image tag or Helm patches), `ingressroute.yaml` (with `${BASE_DOMAIN:=libre.pod}` and SSO middlewares or native OIDC as appropriate), `patch-storage-class.yaml` (if PVC)
-6. **Create `metadata.yaml`**: fill AppDefinition, settings, dependencies (including oauth2-proxy or casdoor-sso-controller if needed), all three template blocks
+6. **Create `metadata.yaml`**: fill AppDefinition, settings, dependencies (including oauth2-proxy or casdoor-sso-controller if needed), all three template blocks. Helm type: `templates.release` takes `wait: false` + `healthChecks` listing the workloads the chart renders — not `wait: true` (see [Helm-type apps](#helm-type-apps-wait-false--healthchecks-not-wait-true) under Key points)
 7. **Verify**: deploy to `librepod-dev` using the verification workflow above, confirm pods reach `Running`, ask user about cleanup
 8. **Hand off**: report the new files under `apps/<app-name>/` and stop — commit, push and open a PR only when the user asks (`AGENTS.md`, conservative profile). Once pushed, `.github/workflows/publish-apps.yaml` publishes the Cosign-signed OCI artifact to GHCR: a PR publishes `pr-<number>` (for `verify-app`), a push to `master` publishes the `metadata.yaml` version and `latest`. The app becomes installable from the marketplace once the `master` artifacts are published (self-built apps: see "Self-built apps … have TWO versions" above).
 
