@@ -173,6 +173,14 @@ jobs:
       - name: Check Renovate markers are extracted
         run: nix-shell shell.nix --run 'bash scripts/check-renovate-markers.sh'
 
+  # Reflector is retired (#458): bash scripts/check-reflector-retired.sh
+  reflector-retired:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Reflector stays retired
+        run: bash scripts/check-reflector-retired.sh
+
   e2e:
     needs: detect-changes
     if: >
