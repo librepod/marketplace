@@ -56,29 +56,7 @@ spec:
           name: marketplace-cert-manager
         path: ./overlays/librepod
         prune: true
-        # Not `wait: true`: that health-checks only what this Kustomization
-        # applies — the HelmRelease, not the workloads Helm creates one level
-        # down — and Flux ignores healthChecks under wait: true. Ready ⇔ the
-        # list below is Ready. Re-list on every chart bump (helm template the
-        # pinned chart). Why: docs/DECISIONS_LOG.md row 21.
-        wait: false
-        healthChecks:
-          - apiVersion: helm.toolkit.fluxcd.io/v2
-            kind: HelmRelease
-            name: cert-manager
-            namespace: cert-manager
-          - apiVersion: apps/v1
-            kind: Deployment
-            name: cert-manager
-            namespace: cert-manager
-          - apiVersion: apps/v1
-            kind: Deployment
-            name: cert-manager-cainjector
-            namespace: cert-manager
-          - apiVersion: apps/v1
-            kind: Deployment
-            name: cert-manager-webhook
-            namespace: cert-manager
+        wait: true
         postBuild:
           substitute:
             BASE_DOMAIN: "${BASE_DOMAIN}"

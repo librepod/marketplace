@@ -374,6 +374,7 @@ Reads Flux CRDs via `@kubernetes/client-node` `CustomObjectsApi`: lists
 `marketplace.io/app=<name>`, derives status from `Ready`/`Reconciling` conditions
 (`running`/`installing`/`error`). Uses in-cluster config when `KUBERNETES_SERVICE_HOST` is set,
 else local kubeconfig. Unreachable k8s or not-yet-propagated CRD → `installing`.
+A `Ready` Kustomization (user or system) is then followed into the workloads its HelmReleases rendered (inventory → `helm.toolkit.fluxcd.io/name` label → Deployments/StatefulSets/DaemonSets → an unready one's pods): a pod stuck in `CrashLoopBackOff`/`ImagePullBackOff`/… → `error`, otherwise unready → `installing` (#459). A failed workload read keeps Flux's answer.
 
 ### System apps (`SystemAppsService`)
 A "system app" is a platform component managed by the cluster's `system-apps`

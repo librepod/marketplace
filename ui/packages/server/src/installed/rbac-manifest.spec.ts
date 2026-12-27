@@ -55,6 +55,11 @@ const READS: Array<{ group: string; resource: string; readBy: string }> = [
     resource: 'gitrepositories',
     readBy: 'GitRemoteService',
   },
+  // Built-in resources FluxStatusService lists for Helm-rendered workloads.
+  { group: 'apps', resource: 'deployments', readBy: 'FluxStatusService' },
+  { group: 'apps', resource: 'statefulsets', readBy: 'FluxStatusService' },
+  { group: 'apps', resource: 'daemonsets', readBy: 'FluxStatusService' },
+  { group: '', resource: 'pods', readBy: 'FluxStatusService' },
 ];
 
 function loadClusterRoleRules(): PolicyRule[] {

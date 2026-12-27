@@ -53,21 +53,7 @@ spec:
           name: marketplace-flux-operator-mcp
         path: ./overlays/librepod
         prune: true
-        # Not `wait: true`: that health-checks only what this Kustomization
-        # applies — the HelmRelease, not the workloads Helm creates one level
-        # down — and Flux ignores healthChecks under wait: true. Ready ⇔ the
-        # list below is Ready. Re-list on every chart bump (helm template the
-        # pinned chart). Why: docs/DECISIONS_LOG.md row 21.
-        wait: false
-        healthChecks:
-          - apiVersion: helm.toolkit.fluxcd.io/v2
-            kind: HelmRelease
-            name: flux-operator-mcp
-            namespace: flux-system
-          - apiVersion: apps/v1
-            kind: Deployment
-            name: flux-operator-mcp
-            namespace: flux-system
+        wait: true
     kustomization: |
       apiVersion: kustomize.config.k8s.io/v1beta1
       kind: Kustomization

@@ -6,6 +6,10 @@ import { FluxStatusService } from './flux-status.service';
 // to avoid loadFromCluster() / loadFromDefault() errors in test env
 const mockListNamespacedCustomObject = vi.fn();
 const mockGetNamespacedCustomObject = vi.fn();
+const mockListDeployments = vi.fn();
+const mockListStatefulSets = vi.fn();
+const mockListDaemonSets = vi.fn();
+const mockListPods = vi.fn();
 vi.mock('@kubernetes/client-node', () => ({
   KubeConfig: vi.fn().mockImplementation(() => ({
     loadFromCluster: vi.fn(),
@@ -13,10 +17,47 @@ vi.mock('@kubernetes/client-node', () => ({
     makeApiClient: vi.fn().mockReturnValue({
       listNamespacedCustomObject: mockListNamespacedCustomObject,
       getNamespacedCustomObject: mockGetNamespacedCustomObject,
+      listDeploymentForAllNamespaces: mockListDeployments,
+      listStatefulSetForAllNamespaces: mockListStatefulSets,
+      listDaemonSetForAllNamespaces: mockListDaemonSets,
+      listNamespacedPod: mockListPods,
     }),
   })),
   CustomObjectsApi: vi.fn(),
+  AppsV1Api: vi.fn(),
+  CoreV1Api: vi.fn(),
 }));
+
+/** A Ready Kustomization whose inventory holds HelmRelease gatus/gatus. */
+const READY_WITH_HELM = {
+  status: {
+    conditions: [{ type: 'Ready', status: 'True' }],
+    inventory: {
+      entries: [
+        { id: 'gatus_gatus_helm.toolkit.fluxcd.io_HelmRelease' },
+        { id: 'gatus_gatus-config__ConfigMap' },
+      ],
+    },
+  },
+};
+
+/** A Deployment rendered by Helm with `available` of 1 replica up. */
+function deployment(available: number) {
+  return {
+    metadata: { name: 'gatus', namespace: 'gatus' },
+    spec: { replicas: 1, selector: { matchLabels: { app: 'gatus' } } },
+    status: { availableReplicas: available },
+  };
+}
+
+function podWaiting(reason: string, init = false) {
+  const statuses = [{ name: 'c', state: { waiting: { reason } } }];
+  return {
+    status: init
+      ? { initContainerStatuses: statuses }
+      : { containerStatuses: statuses },
+  };
+}
 
 describe('FluxStatusService', () => {
   let service: FluxStatusService;
@@ -30,6 +71,14 @@ describe('FluxStatusService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    for (const m of [
+      mockListDeployments,
+      mockListStatefulSets,
+      mockListDaemonSets,
+      mockListPods,
+    ]) {
+      m.mockReset().mockResolvedValue({ items: [] });
+    }
     module = await Test.createTestingModule({
       providers: [FluxStatusService],
     }).compile();
@@ -168,7 +217,100 @@ describe('FluxStatusService', () => {
     });
   });
 
+  // #459: the HelmRelease stays Ready while the pods Helm created crash, so a
+  // Ready Kustomization is followed into the workloads its HelmReleases rendered.
+  describe('Helm-rendered workloads behind a Ready Kustomization', () => {
+    beforeEach(() => {
+      mockListNamespacedCustomObject.mockResolvedValueOnce({
+        items: [READY_WITH_HELM],
+      });
+    });
+
+    it('selects workloads by the helm-controller origin labels', async () => {
+      mockListDeployments.mockResolvedValueOnce({ items: [deployment(1)] });
+
+      expect(await service.getStatusFor('gatus')).toBe('running');
+      const selector =
+        'helm.toolkit.fluxcd.io/name=gatus,helm.toolkit.fluxcd.io/namespace=gatus';
+      for (const m of [
+        mockListDeployments,
+        mockListStatefulSets,
+        mockListDaemonSets,
+      ]) {
+        expect(m).toHaveBeenCalledWith({ labelSelector: selector });
+      }
+      expect(mockListPods).not.toHaveBeenCalled();
+    });
+
+    it('returns "error" when an unready workload has a pod in CrashLoopBackOff (init container)', async () => {
+      mockListDeployments.mockResolvedValueOnce({ items: [deployment(0)] });
+      mockListPods.mockResolvedValueOnce({
+        items: [podWaiting('CrashLoopBackOff', true)],
+      });
+
+      expect(await service.getStatusFor('gatus')).toBe('error');
+      expect(mockListPods).toHaveBeenCalledWith({
+        namespace: 'gatus',
+        labelSelector: 'app=gatus',
+      });
+    });
+
+    it('returns "installing" while an unready workload\'s pods are still starting', async () => {
+      mockListDeployments.mockResolvedValueOnce({ items: [deployment(0)] });
+      mockListPods.mockResolvedValueOnce({
+        items: [podWaiting('ContainerCreating')],
+      });
+
+      expect(await service.getStatusFor('gatus')).toBe('installing');
+    });
+
+    it('checks StatefulSets by ready and DaemonSets by available counts', async () => {
+      mockListStatefulSets.mockResolvedValueOnce({
+        items: [
+          {
+            metadata: { namespace: 'gatus' },
+            spec: { replicas: 1, selector: { matchLabels: { a: 'b' } } },
+            status: { readyReplicas: 0 },
+          },
+        ],
+      });
+      mockListDaemonSets.mockResolvedValueOnce({
+        items: [
+          {
+            metadata: { namespace: 'gatus' },
+            spec: { selector: { matchLabels: { c: 'd' } } },
+            status: { desiredNumberScheduled: 1, numberAvailable: 0 },
+          },
+        ],
+      });
+      mockListPods
+        .mockResolvedValueOnce({ items: [podWaiting('ContainerCreating')] })
+        .mockResolvedValueOnce({ items: [podWaiting('ImagePullBackOff')] });
+
+      expect(await service.getStatusFor('gatus')).toBe('error');
+      expect(mockListPods).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps Flux\'s "running" when the workload read fails (e.g. RBAC)', async () => {
+      mockListDeployments.mockRejectedValueOnce(new Error('forbidden'));
+
+      expect(await service.getStatusFor('gatus')).toBe('running');
+    });
+  });
+
   describe('getStatusFor(appName, { systemKustomization })', () => {
+    it('follows the named Kustomization into its Helm workloads too', async () => {
+      mockGetNamespacedCustomObject.mockResolvedValueOnce(READY_WITH_HELM);
+      mockListDeployments.mockResolvedValueOnce({ items: [deployment(0)] });
+      mockListPods.mockResolvedValueOnce({
+        items: [podWaiting('CrashLoopBackOff')],
+      });
+
+      expect(
+        await service.getStatusFor('gatus', { systemKustomization: 'gatus' }),
+      ).toBe('error');
+    });
+
     it('queries the named Kustomization and returns running when Ready=True', async () => {
       mockGetNamespacedCustomObject.mockResolvedValueOnce({
         status: { conditions: [{ type: 'Ready', status: 'True' }] },

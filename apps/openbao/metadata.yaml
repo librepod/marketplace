@@ -64,38 +64,16 @@ spec:
         force: true
         interval: 1h
         retryInterval: 2m
-        # ≥ the bootstrap Job's activeDeadlineSeconds (900s): the health check
-        # below waits on that Job, and a shorter timeout reports spurious
-        # Ready=False on slow networks.
+        # ≥ the bootstrap Job's activeDeadlineSeconds (900s): with wait:true
+        # the health check waits on that Job, and a shorter timeout reports
+        # spurious Ready=False on slow networks.
         timeout: 20m
         sourceRef:
           kind: OCIRepository
           name: marketplace-openbao
         path: ./overlays/librepod
         prune: true
-        # Not `wait: true`: that health-checks only what this Kustomization
-        # applies — the HelmRelease, not the workloads Helm creates one level
-        # down — and Flux ignores healthChecks under wait: true. Ready ⇔ the
-        # list below is Ready. Re-list on every chart bump (helm template the
-        # pinned chart). Why: docs/DECISIONS_LOG.md row 21.
-        wait: false
-        healthChecks:
-          - apiVersion: helm.toolkit.fluxcd.io/v2
-            kind: HelmRelease
-            name: openbao
-            namespace: openbao
-          - apiVersion: batch/v1
-            kind: Job
-            name: openbao-bootstrap
-            namespace: openbao
-          - apiVersion: apps/v1
-            kind: StatefulSet
-            name: openbao
-            namespace: openbao
-          - apiVersion: apps/v1
-            kind: Deployment
-            name: openbao-agent-injector
-            namespace: openbao
+        wait: true
         postBuild:
           substitute:
             BASE_DOMAIN: "${BASE_DOMAIN}"
