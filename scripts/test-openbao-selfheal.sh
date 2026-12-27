@@ -11,8 +11,10 @@ cd "$(dirname "$0")/.."
 
 A=openbao-selfheal B=openbao-selfheal-restore CL=$A
 WIPE_AFTER=30                               # the reconciler's start-over window, 300 s in production
-STORE=/var/lib/rancher/k3s/storage/openbao  # on the node; the StorageClass below names dirs <ns>/<pvc>
-DATA=$STORE/data-openbao-0 SEAL=$STORE/openbao-seal
+# The k3s LibrePod devices run (os repo flake.nix, k3s_1_34); k3d's own default differs per build.
+K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.34.12-k3s1}
+STORE=/var/lib/rancher/k3s/storage/openbao  # on the node; the StorageClass below names dirs <ns>/<pvc>/vol
+DATA=$STORE/data-openbao-0/vol SEAL=$STORE/openbao-seal/vol
 T=$(mktemp -d)
 
 k() { docker exec -i "k3d-$CL-server-0" kubectl "$@"; }
@@ -22,6 +24,7 @@ fail() {
   echo "FAIL: $*" >&2
   if docker inspect "k3d-$CL-server-0" >/dev/null 2>&1; then
     k -n openbao get pods -o wide >&2 || true
+    k -n openbao get events --sort-by=.lastTimestamp 2>&1 | tail -15 >&2 || true
     for c in openbao reconciler; do
       echo "--- logs $c" >&2; k -n openbao logs openbao-0 -c "$c" --tail=40 >&2 || true
     done
@@ -79,7 +82,7 @@ leaks=$(yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute
 [ -z "$leaks" ] || { echo "$leaks" >&2; fail "Flux postBuild would rewrite the lines above: annotate their object substitute: disabled"; }
 
 cluster() {
-  k3d cluster create "$CL" --no-lb --api-port 127.0.0.1:0 \
+  k3d cluster create "$CL" --image "$K3S_IMAGE" --no-lb --api-port 127.0.0.1:0 \
     --kubeconfig-update-default=false --kubeconfig-switch-context=false \
     --k3s-arg '--disable=traefik@server:*' --k3s-arg '--disable=metrics-server@server:*' --wait >/dev/null
   # nfs-client stand-in: Retain and a fixed <ns>/<pvc> path, like nfs-subdir, so
@@ -93,7 +96,8 @@ provisioner: rancher.io/local-path
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 parameters:
-  pathPattern: "{{ .PVC.Namespace }}/{{ .PVC.Name }}"
+  # newer local-path-provisioner requires the pattern to start with "<ns>/<pvc>/"
+  pathPattern: "{{ .PVC.Namespace }}/{{ .PVC.Name }}/vol"
 ---
 apiVersion: v1
 kind: Namespace
