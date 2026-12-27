@@ -94,7 +94,11 @@ export class FluxStatusService implements OnModuleInit {
       });
       const kustItems = (kustResp as any).items ?? [];
       if (kustItems.length > 0) {
-        return this.statusOfKustomization(kustItems[0]);
+        const k = kustItems[0] as Kustomization;
+        return this.statusWithHelmWorkloads(
+          k.status?.conditions ?? [],
+          helmReleasesIn(k),
+        );
       }
 
       const helmResp = await this.customObjectsApi.listNamespacedCustomObject({
@@ -106,9 +110,13 @@ export class FluxStatusService implements OnModuleInit {
       });
       const helmItems = (helmResp as any).items ?? [];
       if (helmItems.length > 0) {
-        return this.deriveStatusFromConditions(
-          helmItems[0].status?.conditions ?? [],
-        );
+        const hr = helmItems[0] as {
+          metadata: HelmReleaseRef;
+          status?: { conditions?: FluxCondition[] };
+        };
+        return this.statusWithHelmWorkloads(hr.status?.conditions ?? [], [
+          hr.metadata,
+        ]);
       }
 
       return 'installing'; // CRD not found yet — propagation lag after Gogs commit
@@ -128,7 +136,10 @@ export class FluxStatusService implements OnModuleInit {
         plural: 'kustomizations',
         name,
       })) as Kustomization;
-      return await this.statusOfKustomization(resp);
+      return await this.statusWithHelmWorkloads(
+        resp.status?.conditions ?? [],
+        helmReleasesIn(resp),
+      );
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`k8s API unreachable for system kustomization ${name}, returning installing: ${message}`);
@@ -137,13 +148,15 @@ export class FluxStatusService implements OnModuleInit {
   }
 
   /**
-   * Flux's Ready, then the workloads its HelmReleases rendered: Flux's own
-   * health check stops at the HelmRelease, which stays Ready while its pods
-   * crash (#459). A failed workload read keeps Flux's answer.
+   * Flux's Ready, then the workloads the given HelmReleases rendered: Flux's
+   * own health check stops at the HelmRelease, which stays Ready while its
+   * pods crash (#459). A failed workload read keeps Flux's answer.
    */
-  private async statusOfKustomization(k: Kustomization): Promise<AppStatus> {
-    const status = this.deriveStatusFromConditions(k.status?.conditions ?? []);
-    const releases = helmReleasesIn(k);
+  private async statusWithHelmWorkloads(
+    conditions: FluxCondition[],
+    releases: HelmReleaseRef[],
+  ): Promise<AppStatus> {
+    const status = this.deriveStatusFromConditions(conditions);
     if (status !== 'running' || releases.length === 0) return status;
     try {
       const results = await Promise.all(

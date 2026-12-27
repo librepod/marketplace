@@ -41,6 +41,16 @@ const READY_WITH_HELM = {
   },
 };
 
+/** A Ready HelmRelease labelled for a marketplace app, as the API lists it. */
+const HELM_RELEASE_READY = {
+  items: [
+    {
+      metadata: { name: 'open-webui', namespace: 'flux-system' },
+      status: { conditions: [{ type: 'Ready', status: 'True' }] },
+    },
+  ],
+};
+
 /** A Deployment rendered by Helm with `available` of 1 replica up. */
 function deployment(available: number) {
   return {
@@ -139,13 +149,27 @@ describe('FluxStatusService', () => {
       // First call (Kustomization) returns empty
       mockListNamespacedCustomObject.mockResolvedValueOnce({ items: [] });
       // Second call (HelmRelease) returns Ready=True
-      mockListNamespacedCustomObject.mockResolvedValueOnce(
-        makeConditions([{ type: 'Ready', status: 'True' }]),
-      );
+      mockListNamespacedCustomObject.mockResolvedValueOnce(HELM_RELEASE_READY);
 
       const status = await service.getStatusFor('open-webui');
 
       expect(status).toBe('running');
+    });
+
+    it('follows a direct HelmRelease into its workloads too (#459)', async () => {
+      mockListNamespacedCustomObject
+        .mockResolvedValueOnce({ items: [] })
+        .mockResolvedValueOnce(HELM_RELEASE_READY);
+      mockListDeployments.mockResolvedValueOnce({ items: [deployment(0)] });
+      mockListPods.mockResolvedValueOnce({
+        items: [podWaiting('CrashLoopBackOff')],
+      });
+
+      expect(await service.getStatusFor('open-webui')).toBe('error');
+      expect(mockListDeployments).toHaveBeenCalledWith({
+        labelSelector:
+          'helm.toolkit.fluxcd.io/name=open-webui,helm.toolkit.fluxcd.io/namespace=flux-system',
+      });
     });
 
     it('returns "installing" on k8s API error (graceful degradation) (BACK-03)', async () => {
