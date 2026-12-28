@@ -6,7 +6,7 @@ spec:
   displayName: "VPN egress (gluetun, WireGuard)"
   description: "Routes the app's outbound traffic through a WireGuard tunnel you provide. Traffic to LAN and device-IP destinations also goes into the tunnel, and DNS stays on the cluster resolver, so external lookups may leak."
   # renovate: datasource=docker depName=qmcgaw/gluetun
-  version: "v3.41.3"
+  version: "v3.41.4"
   group: network
   kind: patch
   settings:
