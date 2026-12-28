@@ -10,8 +10,8 @@ spec:
       # semver range cannot be used for HelmRepository sources, and a ~ range
       # would let chart patches bump appVersion — 0.30.0 bakes 2.7.0, 0.30.2
       # bakes 2.7.1 — silently past what metadata.yaml advertises). No renovate
-      # manager covers this file: bump manually, moving spec.version and the
-      # bootstrap Job newTag in the same change.
+      # manager covers this file: bump manually, moving spec.version in the
+      # same change. scripts/test-openbao-selfheal.sh boots the new chart.
       version: "0.30.2"
       sourceRef:
         kind: HelmRepository
@@ -22,8 +22,6 @@ spec:
     # app-version source of truth (see skill "Image versions").
     server:
       dataStorage:
-        storageClass: nfs-client
-      auditStorage:
         storageClass: nfs-client
       # NOTE: no CA wiring here. Nothing in openbao talks TLS to
       # private-CA endpoints anymore (the OIDC auth method that needed

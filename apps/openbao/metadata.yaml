@@ -25,8 +25,6 @@ spec:
 
   dependencies:
     required:
-      - kind: IngressController
-        description: "Traefik (provided by traefik app)"
       - kind: StorageClass
         description: "nfs-client (provided by nfs-provisioner app)"
       - kind: SecretStoreOperator
@@ -58,15 +56,12 @@ spec:
           marketplace.io/app: "openbao"
       spec:
         dependsOn:
-          - name: traefik
           - name: storage
           - name: external-secrets
-        force: true
         interval: 1h
         retryInterval: 2m
-        # ≥ the bootstrap Job's activeDeadlineSeconds (900s): with wait:true
-        # the health check waits on that Job, and a shorter timeout reports
-        # spurious Ready=False on slow networks.
+        # With wait:true the health check covers a cold boot, which may
+        # include one start-over of the store on a slow first boot.
         timeout: 20m
         sourceRef:
           kind: OCIRepository

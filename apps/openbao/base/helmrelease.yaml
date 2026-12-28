@@ -3,6 +3,9 @@ kind: HelmRelease
 metadata:
   name: openbao
 spec:
+  # Permanent (spec 7.3): renaming the release once recreates the old
+  # StatefulSet, whose immutable fields changed; renaming back would do it again.
+  releaseName: openbao-server
   interval: 12h
   install:
     strategy:
@@ -20,6 +23,8 @@ spec:
         name: openbao-helm-charts
       interval: 12h
   values:
+    # Object names stay openbao (StatefulSet, Service, SA, claim data-openbao-0).
+    fullnameOverride: openbao
     # No image/agentImage tags anywhere: the pinned chart's baked appVersion
     # (v2.7.1 at chart 0.30.2) is the app-version source of truth for both
     # the server image and injected agent sidecars. spec.version in
@@ -40,9 +45,17 @@ spec:
       # single-replica delete-then-create releases the RWO seal PVC.
       updateStrategyType: RollingUpdate
 
+      # Chart default OrderedReady never replaces a pod that is not Ready, so
+      # a fixed release could not roll out over a broken first boot.
+      podManagementPolicy: Parallel
+
+      # Lets the reconciler kill the server process for a start-over.
+      shareProcessNamespace: true
+
       # Full server config: the static seal stanza is what makes OpenBao come
       # back unsealed after pod restarts / node reboots without manual unseal.
       # The key itself never appears here — only its file path on the seal PVC.
+      # The chart seds HOSTNAME, POD_IP and HOST_IP in this text: never use them.
       standalone:
         config: |
           ui = true
@@ -63,13 +76,65 @@ spec:
             current_key    = "file:///openbao/seal/unseal.key"
           }
 
-          # Declarative audit device (2.7+ rejects API-enabled audit devices);
-          # enabled on restart/SIGHUP, logs land on the auditStorage PVC.
-          audit "audit-log" {
+          # Declarative audit device (2.7+ rejects API-enabled ones): the
+          # audit trail is the server container's log, nothing to rotate.
+          audit "stdout" {
             type = "file"
-            path = "file/"
+            path = "stdout/"
             options = {
-              file_path = "/openbao/audit/audit.log"
+              file_path = "stdout"
+            }
+          }
+
+          # Self-init: runs once, on the first start against empty storage,
+          # before the API listens, and leaves no root token behind. It is
+          # the only writer of the Kubernetes auth config (no CA pinned, so
+          # logins keep working after a Device restore onto a new cluster)
+          # and of librepod-admin, the login the reconciler uses for
+          # everything else. Its tokens carry only its own policy (no
+          # `default`), which cannot touch the auth config or its own policy
+          # and role, so no ConfigMap content can lock the reconciler out.
+          # It may write any other policy and role: the ConfigMap is the
+          # trust root, not this policy.
+          initialize "admin" {
+            request "enable-kubernetes-auth" {
+              operation = "update"
+              path      = "sys/auth/kubernetes"
+              data = {
+                type = "kubernetes"
+              }
+            }
+            request "configure-kubernetes-auth" {
+              operation = "update"
+              path      = "auth/kubernetes/config"
+              data = {
+                kubernetes_host = "https://kubernetes.default.svc:443"
+              }
+            }
+            request "admin-policy" {
+              operation = "update"
+              path      = "sys/policies/acl/librepod-admin"
+              data = {
+                policy = <<-POLICY
+                  path "sys/mounts/*"                        { capabilities = ["create", "read", "update"] }
+                  path "sys/policies/acl/*"                  { capabilities = ["create", "read", "update", "list"] }
+                  path "auth/kubernetes/role/*"              { capabilities = ["create", "read", "update", "list"] }
+                  path "auth/token/revoke-self"              { capabilities = ["update"] }
+                  path "sys/policies/acl/librepod-admin"     { capabilities = ["deny"] }
+                  path "auth/kubernetes/role/librepod-admin" { capabilities = ["deny"] }
+                POLICY
+              }
+            }
+            request "admin-role" {
+              operation = "update"
+              path      = "auth/kubernetes/role/librepod-admin"
+              data = {
+                bound_service_account_names      = ["openbao"]
+                bound_service_account_namespaces = ["openbao"]
+                token_policies                   = ["librepod-admin"]
+                token_no_default_policy          = true
+                token_ttl                        = "5m"
+              }
             }
           }
 
@@ -78,12 +143,10 @@ spec:
         size: 10Gi
         mountPath: /openbao/data
 
-      auditStorage:
-        enabled: true
-        size: 10Gi
-        mountPath: /openbao/audit
-
       # Provision the 32-byte static seal key once; idempotent across restarts.
+      # A data volume with no store yet gets the Handover marker: until the
+      # reconciler removes it, the store holds nothing worth keeping and the
+      # reconciler may discard it to start a stuck first boot over.
       extraInitContainers:
         - name: seal-key-init
           image: busybox:1.36
@@ -97,10 +160,39 @@ spec:
                 mv "$KEY.tmp" "$KEY"
               fi
               chmod 600 "$KEY"
+              [ -e /openbao/data/pebbledb ] || touch /openbao/data/bootstrapping
           securityContext:
             runAsUser: 100
             runAsGroup: 1000
           volumeMounts:
+            - name: seal
+              mountPath: /openbao/seal
+            - name: data
+              mountPath: /openbao/data
+
+      # Applies the openbao-reconcile ConfigMap (reconcile.sh in the overlay):
+      # mounts, policies and Kubernetes auth roles, on every pod start and
+      # every ConfigMap change. Same image
+      # as the server through the chart's own expression, so no second pin.
+      extraContainers:
+        - name: reconciler
+          image: '{{ .Values.server.image.registry }}/{{ .Values.server.image.repository }}:{{ .Values.server.image.tag | default (trimPrefix "v" .Chart.AppVersion) }}'
+          command: ["/bin/sh", "/config/reconcile.sh"]
+          env:
+            - name: BAO_ADDR
+              value: http://127.0.0.1:8200
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/reconciled"]
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: reconcile
+              mountPath: /config
+            - name: data
+              mountPath: /openbao/data
+            # adopts a store from before self-init with its root token (spec 7.3)
             - name: seal
               mountPath: /openbao/seal
 
@@ -108,10 +200,19 @@ spec:
         - name: seal
           persistentVolumeClaim:
             claimName: openbao-seal
+        - name: reconcile
+          configMap:
+            name: openbao-reconcile
+        # Stores from before PR #478 load their old file audit device once
+        # before dropping it, and cannot unseal if it cannot open its log (spec 7.3).
+        - name: audit-legacy
+          emptyDir: {}
 
       volumeMounts:
         - name: seal
           mountPath: /openbao/seal
+        - name: audit-legacy
+          mountPath: /openbao/audit
 
       # server.authDelegator is enabled by the chart: the server ServiceAccount
       # gets the system:auth-delegator ClusterRoleBinding, which lets the

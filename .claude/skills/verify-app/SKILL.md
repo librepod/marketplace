@@ -116,11 +116,11 @@ Determine the app name and OCI artifact tag.
    OpenBao, not in Git), verify the KV entry exists and seed it if not — otherwise
    pods land in `CreateContainerConfigError` and Stage 5 times out:
    ```bash
-   TOKEN=$(kubectl --kubeconfig "$KUBECONFIG" get secret openbao-credentials \
-     -n openbao -o jsonpath='{.data.root-token}' | base64 -d)
-   kubectl --kubeconfig "$KUBECONFIG" exec -n openbao openbao-0 -- \
-     env BAO_TOKEN="$TOKEN" BAO_ADDR=http://127.0.0.1:8200 \
-     bao kv get apps/<app-name>  # 400/404 → seed with `bao kv put apps/<app-name> KEY=...`
+   # No root token: log in as role marketplace-ui (read/write apps/*).
+   JWT=$(kubectl --kubeconfig "$KUBECONFIG" -n marketplace-ui create token marketplace-ui)
+   kubectl --kubeconfig "$KUBECONFIG" exec -n openbao openbao-0 -c openbao -- sh -c \
+     'BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=marketplace-ui jwt="$1") && export BAO_TOKEN &&
+      bao kv get apps/<app-name>' _ "$JWT"  # 404 → seed with `bao kv put apps/<app-name> KEY=...`
    ```
    Values must match what `spec.settings.items` documents (e.g. exact key lengths).
    Reuse an existing entry — its values must stay stable across reinstalls (a

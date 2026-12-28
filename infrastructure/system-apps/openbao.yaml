@@ -21,18 +21,11 @@ metadata:
 spec:
   dependsOn:
     - name: storage
-    # IngressRoute CRD + entrypoints
-    - name: traefik
   interval: 1h
   retryInterval: 2m
-  # The bootstrap Job's spec evolves (volumes/env change as auth roles are
-  # added); a Completed Job is immutable, so without force every such change
-  # wedges the apply ("updates to job template are not allowed"). force lets
-  # Flux delete+recreate the Job — the re-run is idempotent by design.
-  force: true
-  # ≥ the bootstrap Job's activeDeadlineSeconds (900s): with wait:true the
-  # health check waits on that Job, and a shorter timeout reports spurious
-  # Ready=False on slow networks.
+  # With wait:true the health check covers a cold boot, which may include
+  # one start-over of the store (5 min of failing passes, then a fresh
+  # self-init) on a slow first boot.
   timeout: 20m
   sourceRef:
     kind: OCIRepository

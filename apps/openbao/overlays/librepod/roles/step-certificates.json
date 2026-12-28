@@ -1,0 +1,1 @@
+{"bound_service_account_names":["step-ca-bootstrap-step-issuer"],"bound_service_account_namespaces":["step-ca"],"token_policies":["step-certificates-write-apps","step-ca-backup"],"token_ttl":"20m"}
