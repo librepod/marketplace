@@ -175,7 +175,7 @@ git push
 
 ### Task 3: Prove helm-controller's rename on the dev cluster (an old-style Device)
 
-**Files:** none in the repo (cluster operations; kubeconfig `~/.kube/librepod-dev.config`, pass `--kubeconfig` on every call).
+**Files:** none in the repo (cluster operations; the dev cluster's kubeconfig, pass `--kubeconfig` on every call).
 
 **Interfaces:**
 - Consumes: the PR artifact `ghcr.io/librepod/marketplace/apps/openbao:pr-478`, published by `publish-apps` on the Task 2 push.
@@ -201,7 +201,7 @@ git push
 
 ### Task 4: PR text
 
-**Files:** the PR #478 body (via `gh pr edit 478 --body-file`, after checking `gh api user --jq .login` is `cyxou`).
+**Files:** the PR #478 body (via `gh pr edit 478 --body-file`, as the repository owner's GitHub account).
 
 - [ ] **Step 1:** Replace the Merge Danger paragraph about the manual §7.3 migration with: old Devices upgrade themselves
   (one minute without OpenBao, once); leftovers (`Secret/openbao-credentials` with a revoked token, the `audit-openbao-0`
