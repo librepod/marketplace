@@ -91,9 +91,11 @@ spec:
           # the only writer of the Kubernetes auth config (no CA pinned, so
           # logins keep working after a Device restore onto a new cluster)
           # and of librepod-admin, the login the reconciler uses for
-          # everything else. librepod-admin cannot delete, read secrets,
-          # touch the auth config or change its own policy and role, so no
-          # ConfigMap content can lock the reconciler out or destroy data.
+          # everything else. Its tokens carry only its own policy (no
+          # `default`), which cannot touch the auth config or its own policy
+          # and role, so no ConfigMap content can lock the reconciler out.
+          # It may write any other policy and role: the ConfigMap is the
+          # trust root, not this policy.
           initialize "admin" {
             request "enable-kubernetes-auth" {
               operation = "update"
@@ -117,6 +119,7 @@ spec:
                   path "sys/mounts/*"                        { capabilities = ["create", "read", "update"] }
                   path "sys/policies/acl/*"                  { capabilities = ["create", "read", "update", "list"] }
                   path "auth/kubernetes/role/*"              { capabilities = ["create", "read", "update", "list"] }
+                  path "auth/token/revoke-self"              { capabilities = ["update"] }
                   path "sys/policies/acl/librepod-admin"     { capabilities = ["deny"] }
                   path "auth/kubernetes/role/librepod-admin" { capabilities = ["deny"] }
                 POLICY
@@ -129,6 +132,7 @@ spec:
                 bound_service_account_names      = ["openbao"]
                 bound_service_account_namespaces = ["openbao"]
                 token_policies                   = ["librepod-admin"]
+                token_no_default_policy          = true
                 token_ttl                        = "5m"
               }
             }
@@ -166,8 +170,9 @@ spec:
             - name: data
               mountPath: /openbao/data
 
-      # Keeps mounts, policies and Kubernetes auth roles equal to the
-      # openbao-reconcile ConfigMap (reconcile.sh in the overlay). Same image
+      # Applies the openbao-reconcile ConfigMap (reconcile.sh in the overlay):
+      # mounts, policies and Kubernetes auth roles, on every pod start and
+      # every ConfigMap change. Same image
       # as the server through the chart's own expression, so no second pin.
       extraContainers:
         - name: reconciler

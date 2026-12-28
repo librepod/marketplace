@@ -221,6 +221,7 @@ initialize "admin" {
         path "sys/mounts/*"                        { capabilities = ["create", "read", "update"] }
         path "sys/policies/acl/*"                  { capabilities = ["create", "read", "update", "list"] }
         path "auth/kubernetes/role/*"              { capabilities = ["create", "read", "update", "list"] }
+        path "auth/token/revoke-self"              { capabilities = ["update"] }
         path "sys/policies/acl/librepod-admin"     { capabilities = ["deny"] }
         path "auth/kubernetes/role/librepod-admin" { capabilities = ["deny"] }
       EOF
@@ -233,6 +234,7 @@ initialize "admin" {
       bound_service_account_names      = ["openbao"]
       bound_service_account_namespaces = ["openbao"]
       token_policies                   = ["librepod-admin"]
+      token_no_default_policy          = true
       token_ttl                        = "5m"
     }
   }
@@ -240,8 +242,8 @@ initialize "admin" {
 ```
 
 Self-init is the only writer of the Kubernetes auth config, the admin policy and the admin role. The admin policy grants no
-`delete`, no KV data path and no access to `auth/kubernetes/config`, and it denies writes to its own policy and role. So the
-reconciler can neither lock itself out nor destroy data, whatever its ConfigMap says. It is still root-equivalent by escalation:
+`delete`, no KV data path and no access to `auth/kubernetes/config`, and it denies writes to its own policy and role. Its role sets `token_no_default_policy`, so no other policy, `default` included,
+can add a `deny` to its tokens. So the reconciler cannot lock itself out, whatever its ConfigMap says. It is still root-equivalent by escalation:
 it can write a new policy and attach it to a consumer role. Nothing uses that.
 
 The audit device moves to stdout, so container logs hold the audit trail and nothing needs rotating:
@@ -280,7 +282,6 @@ set -u
 trap 'exit 0' TERM INT
 MARK=/openbao/data/bootstrapping
 WIPE_AFTER="${WIPE_AFTER:-300}"           # tests shorten it
-rm -rf /openbao/data/discard.*            # leftovers of an interrupted start-over
 
 apply() (
   set -e
@@ -299,13 +300,13 @@ apply() (
 start_over() {                            # only before Handover: nothing in the store is worth keeping
   mv /openbao/data/pebbledb "/openbao/data/discard.$$" 2>/dev/null
   pkill -KILL -f 'bao server'             # SIGKILL: nothing of the discarded store needs flushing
-  rm -rf /openbao/data/discard.*
 }
 
 self="$(sha256sum < /config/reconcile.sh)"
 last="" failing_since=""
 while :; do
   [ "$(sha256sum < /config/reconcile.sh)" = "$self" ] || exec /bin/sh /config/reconcile.sh
+  rm -rf /openbao/data/discard.* 2>/dev/null  # retried each pass: NFS holds .nfs* files until the killed server is gone
   sum="$(cat /config/*.hcl /config/*.json | sha256sum)"
   if [ "$sum" != "$last" ]; then
     apply                                 # plain call: `if apply` would switch off set -e inside

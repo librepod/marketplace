@@ -66,6 +66,10 @@ admin_is_narrow() {
   refuses 'bao read auth/kubernetes/config'
   refuses 'bao read apps/data/selfheal'
   refuses 'bao secrets disable apps'
+  # No `default` on its tokens: else a `deny` in a ConfigMap's default.hcl locks it out for good.
+  local got
+  got=$(k -n openbao exec openbao-0 -c openbao -- bao write -field=token_policies auth/kubernetes/login role=librepod-admin jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)
+  [ "$got" = "[librepod-admin]" ] || fail "librepod-admin tokens carry other policies: $got"
 }
 # as_token <token> <shell>: run <shell> in the server container with <token>.
 as_token() { k -n openbao exec openbao-0 -c openbao -- sh -c "BAO_TOKEN=$1 && export BAO_TOKEN && $2"; }
@@ -82,6 +86,15 @@ yq -i '.injector.enabled = false |
 yq 'select(.kind != "HelmRelease" and .kind != "HelmRepository")' "$T/overlay.yaml" > "$T/objects.yaml"
 helm pull openbao --repo "$(yq 'select(.kind == "HelmRepository") | .spec.url' "$T/overlay.yaml")" \
   --version "$(yq "$hr | .spec.chart.spec.version" "$T/overlay.yaml")" --untar -d "$T" >/dev/null
+# Self-init (the chart values) and adopt() (reconcile.sh) each write librepod-admin: the two copies must match.
+R=apps/openbao/overlays/librepod/reconcile.sh
+hr_policy=$(sed -n '/<<-POLICY/,/^ *POLICY$/p' "$T/values.yaml" | sed '1d;$d;s/^ *//')
+sh_policy=$(sed -n "/librepod-admin - <<'EOF'/,/^EOF\$/p" "$R" | sed '1d;$d')
+[ -n "$hr_policy" ] && [ "$hr_policy" = "$sh_policy" ] || fail "the librepod-admin policy differs between self-init and adopt()"
+hr_role=$(sed -n '/request "admin-role"/,/^ *}$/p' "$T/values.yaml" | grep -E '^ *(bound|token)_' |
+  sed -E 's/^ *([a-z_]+) *= *(.*)$/\1=\2/; s/[]["]//g' | sort)
+sh_role=$(sed -n '/role\/librepod-admin bound/,/token_ttl/p' "$R" | tr ' \\' '\n\n' | grep -E '^(bound|token)_' | sort)
+[ -n "$hr_role" ] && [ "$hr_role" = "$sh_role" ] || fail "the librepod-admin role differs between self-init and adopt()"
 want_policies=$({ yq "$cm | .data | keys | .[]" "$T/objects.yaml" | sed -n 's/\.hcl$//p'; printf '%s\n' librepod-admin default root; } | sort)
 want_roles=$({ yq "$cm | .data | keys | .[]" "$T/objects.yaml" | sed -n 's/\.json$//p'; echo librepod-admin; } | sort)
 

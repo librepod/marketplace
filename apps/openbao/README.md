@@ -17,7 +17,11 @@ back **unsealed automatically** after pod restarts and node reboots.
 > single-tenant LibrePod cluster this is the same trust domain as every other
 > PVC-backed secret. There is no root token and no recovery key anywhere, so
 > the seal key is the only thing that unlocks the data: back it up together
-> with the data volume.
+> with the data volume. A Device upgraded from the old bootstrap Job keeps
+> `Secret/openbao-credentials` and the `audit-openbao-0` claim, which nothing
+> in the pod can delete: the Secret holds the revoked root token and recovery
+> keys, which open nothing on OpenBao 2.6+ with a static seal (spec §4.1).
+> Delete both by hand if you like.
 
 Key rotation is supported by the seal itself: generate a new key, then set
 `current_key` to the new file and `previous_key` to the old one (with
@@ -52,8 +56,11 @@ store is never discarded; failures only retry.
 
 `librepod-admin` can manage mounts, policies and roles, nothing else: no
 `delete`, no secret paths, no auth config, and it is denied changes to its
-own policy and role. So no ConfigMap content can lock the reconciler out or
-destroy data.
+own policy and role. Its tokens carry only that policy, not `default`, so no
+other policy can take its rights away: no ConfigMap content, a `default.hcl`
+included, can lock the reconciler out. Writing policies and roles is its job,
+so it can grant any rights to any ServiceAccount, its own included: the
+ConfigMap and the `openbao` ServiceAccount are the trust root, not this policy.
 
 ### Policies and roles
 

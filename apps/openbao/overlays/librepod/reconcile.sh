@@ -19,7 +19,6 @@ trap 'exit 0' TERM INT
 MARK=/openbao/data/bootstrapping
 WIPE_AFTER="${WIPE_AFTER:-300}"
 CREDS=/openbao/seal/credentials.json
-rm -rf /openbao/data/discard.* # leftovers of an interrupted start-over
 
 # Spec 7.3: give an old store self-init's librepod-admin, unpin the CA, then
 # revoke the root token and delete its file. Idempotent until the revoke.
@@ -38,11 +37,12 @@ adopt() (
 path "sys/mounts/*"                        { capabilities = ["create", "read", "update"] }
 path "sys/policies/acl/*"                  { capabilities = ["create", "read", "update", "list"] }
 path "auth/kubernetes/role/*"              { capabilities = ["create", "read", "update", "list"] }
+path "auth/token/revoke-self"              { capabilities = ["update"] }
 path "sys/policies/acl/librepod-admin"     { capabilities = ["deny"] }
 path "auth/kubernetes/role/librepod-admin" { capabilities = ["deny"] }
 EOF
   bao write auth/kubernetes/role/librepod-admin bound_service_account_names=openbao \
-    bound_service_account_namespaces=openbao token_policies=librepod-admin token_ttl=5m
+    bound_service_account_namespaces=openbao token_policies=librepod-admin token_no_default_policy=true token_ttl=5m
   bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443
   bao token revoke -self
   rm -f "$CREDS"
@@ -57,17 +57,18 @@ apply() (
   for m in apps system; do
     bao read "sys/mounts/$m" >/dev/null 2>&1 || bao secrets enable -path="$m" kv-v2
   done
-  for f in /config/*.hcl; do bao policy write "$(basename "$f" .hcl)" "$f"; done
+  # [ -e ]: an unmatched glob stays literal in sh
+  for f in /config/*.hcl; do [ -e "$f" ] || continue; bao policy write "$(basename "$f" .hcl)" "$f"; done
   rm -f "$MARK" # Handover
-  for f in /config/*.json; do bao write "auth/kubernetes/role/$(basename "$f" .json)" @"$f"; done
+  for f in /config/*.json; do [ -e "$f" ] || continue; bao write "auth/kubernetes/role/$(basename "$f" .json)" @"$f"; done
 )
 
 start_over() {
   # The rename is atomic: the server sees the old store or none. SIGKILL, as
-  # nothing of the discarded store needs flushing.
+  # nothing of the discarded store needs flushing. The loop deletes the
+  # discarded store once the dying server lets go of it.
   mv /openbao/data/pebbledb "/openbao/data/discard.$$" 2>/dev/null
   pkill -KILL -f 'bao server'
-  rm -rf /openbao/data/discard.*
 }
 
 self="$(sha256sum < /config/reconcile.sh)"
@@ -75,7 +76,9 @@ last="" failing_since=""
 while :; do
   # A changed script takes over live.
   [ "$(sha256sum < /config/reconcile.sh)" = "$self" ] || exec /bin/sh /config/reconcile.sh
-  sum="$(cat /config/*.hcl /config/*.json | sha256sum)"
+  # Discarded stores; retried every pass, as NFS keeps files a killed process held (.nfs*) until it is gone.
+  rm -rf /openbao/data/discard.* 2>/dev/null
+  sum="$(cat /config/*.hcl /config/*.json 2>/dev/null | sha256sum)"
   if [ "$sum" != "$last" ]; then
     adopted=0
     if [ -f "$CREDS" ]; then adopt; adopted=$?; fi
