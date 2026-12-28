@@ -1,7 +1,7 @@
 # OpenBao bootstrap rethink — Design
 
-**Status:** design approved 2026-12-08; Phase 1 implemented on branch `feat/openbao-self-healing-bootstrap`, and its CI gate
-passes (§8.2).
+**Status:** design approved 2026-12-08; Phase 1 plus the old-device self-upgrade (§7.3) implemented on branch
+`feat/openbao-self-healing-bootstrap`, and its CI gate passes (§8.2).
 **Date:** 2026-12-05, revised 2026-12-08
 **Scope:** `apps/openbao/` (the bootstrap and audit-rotation components, HelmRelease values, overlay),
 `infrastructure/system-apps/openbao.yaml`, `scripts/test-openbao-bootstrap-budget.sh`,
@@ -182,14 +182,16 @@ Rejected outright:
   |                         no /openbao/data/pebbledb --> touch /openbao/data/bootstrapping
   |-- server openbao         static seal auto-unseal; pebbledb on the data PVC; audit to stdout
   |                         self-init, empty storage only: k8s auth + config (no CA), policy + role librepod-admin
-  '-- reconciler            same image; ConfigMap at /config, data PVC at /openbao/data; BAO_ADDR=127.0.0.1:8200
+  '-- reconciler            same image; ConfigMap at /config, data PVC at /openbao/data, seal PVC; BAO_ADDR=127.0.0.1:8200
+                            seal/credentials.json present (old Device): adopt with its root token, revoke, delete (§7.3)
                             pass: login -> mounts -> policies -> HANDOVER (rm marker) -> roles -> revoke
                             before Handover, failing 5 min: discard pebbledb, kill bao server --> fresh self-init
 
   consumers (own SA --k8s login--> role --> policy): ESO, marketplace-ui, step-certificates, step-ca-restore, gogs
 ```
 
-Volumes: the seal PVC and the data PVC. `auditStorage` is disabled.
+Volumes: the seal PVC and the data PVC, plus an `emptyDir` at `/openbao/audit` for stores from before this change (§7.3).
+`auditStorage` is disabled.
 
 `podManagementPolicy: Parallel` replaces the chart's `OrderedReady` default. Under `OrderedReady` the StatefulSet controller
 never replaces a pod that is not Ready, so a release fixing a broken first boot would never reach the pod. With one replica,
@@ -412,19 +414,58 @@ overlay, the overlay's plain objects including the ConfigMap, `WIPE_AFTER=30`, a
 | **Device restore** | Volumes copied to a second cluster with a different CA: logins work, data present |
 | Failed self-init | Boot with a bogus request in the stanza, then apply the good values: the not-Ready pod is replaced, the reconciler logs a start-over, Ready with a complete store |
 | Killed before Handover | Hold the first boot before Handover with a policy that cannot be written, then force-delete the pod: the marker survives; after `WIPE_AFTER` the reconciler kills the running server and starts over; the fixed ConfigMap converges |
+| **Old-style Device** upgrades by itself | Boot the pre-change overlay (master `733fa56`, its chart rendered as release `openbao`) until its Job completes, and store a value; then delete what the rename's uninstall and Flux's prune delete (everything old but the namespace and the claims) and install the new release `openbao-server`. Ready; the value present; `data-openbao-0` is the same volume; `credentials.json` gone; the old root token refused; `kubernetes_ca_cert` empty; `librepod-admin` refused the same paths as on a fresh boot; no marker; a leftover `credentials.json` holding a dead token is deleted on the next start. helm-controller's own rename is proven on the dev cluster |
 
 Chart bumps are manual (no Renovate manager covers the chart pin), so a bump PR touches `apps/openbao/**` and runs this test
 too. That is the protection against a future version rejecting the stanza.
 
-### 7.3 Devices installed before this change
+### 7.3 Devices installed before this change upgrade themselves
 
-No devices are in users' hands, so the product carries no migration path. A device that predates this change is migrated once
-by hand, with the root token it still has: write the `librepod-admin` policy and role and unpin the CA. Then revoke the token
-and delete Secret `openbao-credentials` and `/openbao/seal/credentials.json`. Its stored `file/` audit device loads before
-OpenBao removes it as undeclared, so it must still be able to open its log on the first start after the switch: roll out the
-stdout device while the audit volume is still mounted, then drop the volume with a one-time orphan delete of the StatefulSet.
-`podManagementPolicy` and `volumeClaimTemplates` are immutable StatefulSet fields, so on such a device the HelmRelease upgrade
-fails (and retries) until that orphan delete. Resetting such a device instead is equally valid.
+*Revised 2026-12-28: the manual migration is replaced. Nobody can reach a fleet **Device**, so no step may ask anyone to act.*
+
+A **Device** that predates this change runs the old StatefulSet (`OrderedReady`, data and audit volume templates) and an
+initialized store. Its root token is still in `/openbao/seal/credentials.json` (the old Job back-filled that copy on every run),
+and its Kubernetes auth config pins the cluster CA. The new artifact reaches it like any manifest change, on the same `2.7.1` tag
+(as with Traefik, `DECISIONS_LOG.md` row 18), and it can arrive from any earlier release. Three things must happen, all with
+nobody acting:
+
+1. **The StatefulSet is recreated by a Helm release rename.** `podManagementPolicy` and `volumeClaimTemplates` cannot change
+   on a live StatefulSet, so an in-place upgrade fails forever. The HelmRelease sets `releaseName: openbao-server` and
+   `values.fullnameOverride: openbao`. helm-controller treats a changed release name as a new release: it uninstalls release
+   `openbao` once and installs `openbao-server`. Every object keeps its name, so the new StatefulSet `openbao` binds the
+   existing `data-openbao-0` claim. Claims made from volume templates survive an uninstall, because the chart leaves
+   `persistentVolumeClaimRetentionPolicy` unset; the seal claim belongs to the kustomize base and is not touched. Cost: about a
+   minute without OpenBao, once per **Device**; consumers retry. A fresh install just installs `openbao-server`.
+   The name stays `openbao-server` for good. Renaming back would reinstall every **Device** again, and a **Device** that was
+   offline through the renamed release would then upgrade its old StatefulSet in place and fail forever.
+2. **The reconciler adopts the store with the old root token, then revokes it.** The reconciler also mounts the seal volume.
+   At the start of a pass, if `/openbao/seal/credentials.json` exists, it reads `root_token` from it and, with that token,
+   writes the `librepod-admin` policy and role exactly as self-init does, rewrites `auth/kubernetes/config` with only
+   `kubernetes_host` (dropping the pinned CA), revokes the token and deletes the file. The writes are idempotent, so a crash
+   before the revoke repeats them on the next pass. A token that no longer works means the adoption already finished before a
+   crash: the file is deleted and the pass goes on. The store has data, so `seal-key-init` never gives it the marker: it is
+   past **Handover** and is never discarded.
+3. **The old audit device can still open its log.** The store remembers the old declared `file/` audit device and loads it on
+   the first start, before dropping it as undeclared, so it must be able to open `/openbao/audit/audit.log` then. The server
+   mounts an `emptyDir` at `/openbao/audit`, and keeps it for **Devices** that arrive later. The CI scenario confirmed it is
+   needed: without it the server logs `unable to open "/openbao/audit/audit.log"` and `failed to setup audit table`, and stays
+   sealed.
+
+Flux prunes what it applied: the Job, the CronJob, the IngressRoute and the old policies ConfigMap. Two things stay behind,
+because nothing in the new pod can delete Kubernetes objects (the image has no HTTP client able to send a DELETE):
+`Secret/openbao-credentials`, holding the revoked token and recovery keys that 2.7.1 accepts on no unauthenticated endpoint
+(§4.1), and the `audit-openbao-0` claim with the old audit log, whose sensitive values are HMAC'd.
+
+Approaches considered for the StatefulSet:
+
+| Option | Trade-off |
+|---|---|
+| **Rename the Helm release, keep object names (chosen)** | No new code, nothing left running; one minute of downtime per **Device**, once |
+| A one-time Job that orphan-deletes the StatefulSet and deletes the Secret and audit claim | Cleanest **Device**, near-zero downtime; brings back a second image, a Job and its Flux wedge risk |
+| Keep `OrderedReady` and the audit volume template | No migration of the StatefulSet; a release that leaves the pod not Ready can never be fixed by a later release without a human |
+
+Proof: the CI scenario "**Old-style Device** upgrades by itself" (§7.2), and the dev cluster, which runs the old StatefulSet,
+upgrading through real Flux before the PR merges.
 
 ### 7.4 Follow-ups, outside this PR
 
@@ -516,7 +557,7 @@ Still unproven:
 | Pruning removed roles and policies | No |
 | Audit | Stdout only; audit PVC and audit-rotation deleted |
 | OpenBao UI IngressRoute | Deleted; no human login exists for it |
-| Devices predating this change | A manual step outside the product, or a reset |
+| Devices predating this change | Upgrade themselves (§7.3, revised 2026-12-28): a one-time Helm release rename recreates the StatefulSet, and the reconciler adopts the store with the old root token, then revokes it. The release name `openbao-server` is permanent |
 | Gate | `scripts/test-openbao-selfheal.sh` in CI on `apps/openbao/**`; Tier 2 cannot see branch manifests |
 | os-repo exposure | Separate os-repo issues; not part of this design |
 | Decision record | A `DECISIONS_LOG.md` row superseding row 13, shipped with Phase 1 |

@@ -2,6 +2,8 @@
 # 10 s, when this ConfigMap changed, it logs in as librepod-admin (written by
 # the server's self-init) and makes OpenBao match: KV mounts apps/ and system/,
 # a policy per *.hcl, a Kubernetes auth role per *.json. Nothing is pruned.
+# A store from before self-init is adopted first, with the root token its old
+# bootstrap Job left on the seal volume.
 #
 # Handover: the data volume carries the marker /openbao/data/bootstrapping
 # from its first boot (seal-key-init) until the first pass whose mounts and
@@ -16,7 +18,35 @@ set -u
 trap 'exit 0' TERM INT
 MARK=/openbao/data/bootstrapping
 WIPE_AFTER="${WIPE_AFTER:-300}"
+CREDS=/openbao/seal/credentials.json
 rm -rf /openbao/data/discard.* # leftovers of an interrupted start-over
+
+# Spec 7.3: give an old store self-init's librepod-admin, unpin the CA, then
+# revoke the root token and delete its file. Idempotent until the revoke.
+adopt() (
+  set -e
+  BAO_TOKEN="$(sed -n 's/.*"root_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CREDS")"
+  export BAO_TOKEN
+  if ! out="$(bao token lookup 2>&1)"; then
+    # 403: revoked by an adoption that crashed before deleting the file.
+    # Anything else (server not up, sealed): keep the file, retry next pass.
+    case "$out" in *"Code: 403"*) rm -f "$CREDS"; exit 0 ;; esac
+    echo "$out" >&2
+    exit 1
+  fi
+  bao policy write librepod-admin - <<'EOF'
+path "sys/mounts/*"                        { capabilities = ["create", "read", "update"] }
+path "sys/policies/acl/*"                  { capabilities = ["create", "read", "update", "list"] }
+path "auth/kubernetes/role/*"              { capabilities = ["create", "read", "update", "list"] }
+path "sys/policies/acl/librepod-admin"     { capabilities = ["deny"] }
+path "auth/kubernetes/role/librepod-admin" { capabilities = ["deny"] }
+EOF
+  bao write auth/kubernetes/role/librepod-admin bound_service_account_names=openbao \
+    bound_service_account_namespaces=openbao token_policies=librepod-admin token_ttl=5m
+  bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443
+  bao token revoke -self
+  rm -f "$CREDS"
+)
 
 apply() (
   set -e
@@ -47,8 +77,10 @@ while :; do
   [ "$(sha256sum < /config/reconcile.sh)" = "$self" ] || exec /bin/sh /config/reconcile.sh
   sum="$(cat /config/*.hcl /config/*.json | sha256sum)"
   if [ "$sum" != "$last" ]; then
+    adopted=0
+    if [ -f "$CREDS" ]; then adopt; adopted=$?; fi
     apply # a plain call: `if apply` would switch off set -e inside it
-    if [ $? -eq 0 ]; then
+    if [ $? -eq 0 ] && [ "$adopted" -eq 0 ]; then
       last="$sum" failing_since=""
       touch /tmp/reconciled
     else

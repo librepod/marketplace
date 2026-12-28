@@ -75,6 +75,7 @@ kustomize build apps/openbao/overlays/librepod > "$T/overlay.yaml"
 hr='select(.kind == "HelmRelease")'
 cm='select(.kind == "ConfigMap" and .metadata.name == "openbao-reconcile")'
 release=$(yq "$hr | .spec.releaseName // .metadata.name" "$T/overlay.yaml")
+[ "$release" = openbao-server ] || fail "the release name must stay openbao-server (spec 7.3)"
 yq "$hr | .spec.values" "$T/overlay.yaml" > "$T/values.yaml"
 yq -i '.injector.enabled = false |
   (.server.extraContainers[] | select(.name == "reconciler") | .env) += [{"name": "WIPE_AFTER", "value": "'"$WIPE_AFTER"'"}]' "$T/values.yaml"

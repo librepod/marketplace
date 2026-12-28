@@ -3,6 +3,9 @@ kind: HelmRelease
 metadata:
   name: openbao
 spec:
+  # Permanent (spec 7.3): renaming the release once recreates the old
+  # StatefulSet, whose immutable fields changed; renaming back would do it again.
+  releaseName: openbao-server
   interval: 12h
   install:
     strategy:
@@ -20,6 +23,8 @@ spec:
         name: openbao-helm-charts
       interval: 12h
   values:
+    # Object names stay openbao (StatefulSet, Service, SA, claim data-openbao-0).
+    fullnameOverride: openbao
     # No image/agentImage tags anywhere: the pinned chart's baked appVersion
     # (v2.7.1 at chart 0.30.2) is the app-version source of truth for both
     # the server image and injected agent sidecars. spec.version in
@@ -182,6 +187,9 @@ spec:
               mountPath: /config
             - name: data
               mountPath: /openbao/data
+            # adopts a store from before self-init with its root token (spec 7.3)
+            - name: seal
+              mountPath: /openbao/seal
 
       volumes:
         - name: seal
@@ -190,10 +198,16 @@ spec:
         - name: reconcile
           configMap:
             name: openbao-reconcile
+        # Stores from before PR #478 load their old file audit device once
+        # before dropping it, and cannot unseal if it cannot open its log (spec 7.3).
+        - name: audit-legacy
+          emptyDir: {}
 
       volumeMounts:
         - name: seal
           mountPath: /openbao/seal
+        - name: audit-legacy
+          mountPath: /openbao/audit
 
       # server.authDelegator is enabled by the chart: the server ServiceAccount
       # gets the system:auth-delegator ClusterRoleBinding, which lets the
