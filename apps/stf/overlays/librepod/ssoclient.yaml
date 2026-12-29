@@ -14,8 +14,9 @@ spec:
   expireInHours: 168
   output:
     secretName: stf-sso
+    # No issuer key: the chart loads the whole Secret as env and STF rejects unknown
+    # STF_AUTH_OAUTH2_* names (the endpoints are explicit values in the overlay).
     keys:
-      clientId: OAUTH_CLIENT_ID
-      clientSecret: OAUTH_CLIENT_SECRET
-      issuer: OAUTH_ISSUER
+      clientId: STF_AUTH_OAUTH2_OAUTH_CLIENT_ID
+      clientSecret: STF_AUTH_OAUTH2_OAUTH_CLIENT_SECRET
   casdoorPolicy: retain

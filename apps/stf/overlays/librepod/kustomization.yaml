@@ -10,20 +10,13 @@ resources:
 - externalsecret-ca.yaml
 
 images:
-- name: devicefarmer/stf
-  newTag: 3.12.0
 - name: devicefarmer/adb
   newTag: latest   # upstream publishes only :latest
-- name: rethinkdb
-  newTag: 2.4.4-bookworm-slim
-- name: nginx
-  newTag: 1.30-alpine
 
 patches:
+- path: ./patch-helmrelease.yaml
+  target:
+    kind: HelmRelease
 - path: ./patch-storage-class.yaml
   target:
     kind: PersistentVolumeClaim
-- path: ./deployment-ca-patch.yaml
-  target:
-    kind: Deployment
-    name: auth

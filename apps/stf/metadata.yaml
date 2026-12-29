@@ -9,7 +9,8 @@ spec:
   category: Development
   website: "https://github.com/DeviceFarmer/stf"
 
-  # renovate: datasource=docker depName=devicefarmer/stf
+  # Helm type, not tracked by Renovate: spec.version is the chart's baked app
+  # version and moves with GitRepository ref.tag (v<version>) in base/gitrepository.yaml.
   version: "3.12.0"
 
   source:
@@ -17,8 +18,8 @@ spec:
     url: "oci://ghcr.io/librepod/marketplace/apps/stf"
     path: ./overlays/librepod
 
+  # The chart exposes no free-form env hook, so allowCustom stays closed.
   settings:
-    allowCustom: true
     items:
       - name: SECRET
         sensitive: true
@@ -28,14 +29,8 @@ spec:
         label: "Administrator email"
         description: "The Casdoor account with this email gets STF administrator rights"
         type: string
-        default: "administrator@fakedomain.com"
-        required: false
-      - name: STF_ADMIN_NAME
-        label: "Administrator name"
-        description: "Display name of the built-in administrator"
-        type: string
-        default: "administrator"
-        required: false
+        required: true
+        sensitive: false
 
   dependencies:
     required:

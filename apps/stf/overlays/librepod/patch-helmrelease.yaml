@@ -1,0 +1,56 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: stf
+spec:
+  values:
+    publicOrigin: https://stf.${BASE_DOMAIN:=libre.pod}
+    database:
+      persistence:
+        size: 2Gi
+        storageClass: nfs-client
+    auth:
+      # SSO credentials come from the stf-sso Secret (SSOClient output).
+      env:
+        STF_AUTH_OAUTH2_OAUTH_AUTHORIZATION_URL: https://id.${BASE_DOMAIN:=libre.pod}/login/oauth/authorize
+        STF_AUTH_OAUTH2_OAUTH_TOKEN_URL: https://id.${BASE_DOMAIN:=libre.pod}/api/login/oauth/access_token
+        STF_AUTH_OAUTH2_OAUTH_USERINFO_URL: https://id.${BASE_DOMAIN:=libre.pod}/api/userinfo
+        STF_AUTH_OAUTH2_OAUTH_CALLBACK_URL: https://stf.${BASE_DOMAIN:=libre.pod}/auth/oauth/callback
+        STF_AUTH_OAUTH2_OAUTH_SCOPE: openid email profile
+        # Node appends this to its built-in roots (mounted by the post-renderer below).
+        NODE_EXTRA_CA_CERTS: /mnt/root-ca/root_ca.crt
+    android:
+      providers:
+        - name: usb
+          capacity: 8          # 8 devices, ports 7400-7431, served through the proxy
+          externalAdb:
+            host: adb          # base/adb.yaml
+            port: 5037
+  postRenderers:
+    # The chart has no volume hook for the auth unit; mount the private CA there.
+    # Targets the stable name stf-auth (release stf + component auth).
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: stf-auth
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: stf-auth
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: auth
+                        volumeMounts:
+                          - name: root-ca-cert
+                            mountPath: /mnt/root-ca
+                            readOnly: true
+                    volumes:
+                      - name: root-ca-cert
+                        secret:
+                          secretName: step-certificates-certs
+                          items:
+                            - { key: root_ca.crt, path: root_ca.crt }

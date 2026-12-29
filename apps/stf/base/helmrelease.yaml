@@ -1,0 +1,40 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: stf        # release name == chart name, so resources are named stf-<unit>
+spec:
+  interval: 12h
+  timeout: 10m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 2m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 3m
+  chart:
+    spec:
+      chart: ./kubernetes/helm
+      reconcileStrategy: Revision
+      interval: 12h
+      sourceRef:
+        kind: GitRepository
+        name: stf-chart
+  values:
+    # image.tag is deliberately not set: the chart's baked tag is the version.
+    session:
+      existingSecret: stf-settings
+      key: SECRET
+    auth:
+      type: oauth2
+      existingSecret: stf-sso
+    database:
+      bundled: true
+  # Bootstrap administrator (optional keys: an unset one preserves the owner).
+  valuesFrom:
+    - kind: Secret
+      name: stf-settings
+      valuesKey: STF_ADMIN_EMAIL
+      targetPath: bootstrap.adminEmail
+      optional: true

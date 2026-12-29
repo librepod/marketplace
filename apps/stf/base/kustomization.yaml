@@ -9,22 +9,9 @@ labels:
   pairs:
     app.kubernetes.io/name: stf
 
-configMapGenerator:
-- name: stf
-  envs:
-  - stf.env
-- name: stf-auth
-  envs:
-  - auth.env
-
 resources:
 - namespace.yaml
 - externalsecret.yaml
-- migrate.yaml
-- units.yaml
-- provider.yaml
-- service.yaml
-
-components:
-- ../components/rethinkdb
-- ../components/nginx
+- gitrepository.yaml
+- helmrelease.yaml
+- adb.yaml

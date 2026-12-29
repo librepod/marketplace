@@ -11,5 +11,5 @@ spec:
     match: Host(`stf.${BASE_DOMAIN:=libre.pod}`)
     priority: 1
     services:
-    - name: nginx
+    - name: stf-proxy   # the chart's nginx (release stf + component proxy)
       port: 7100

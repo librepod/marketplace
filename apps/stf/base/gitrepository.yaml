@@ -1,0 +1,20 @@
+# The vendor's Helm chart is not published to any Helm/OCI registry; it ships
+# inside the STF repo at kubernetes/helm. Its Chart.yaml `version` never moves,
+# so the HelmRelease must use reconcileStrategy: Revision or a new tag would
+# never rebuild the chart. The tag is the chart AND app version in lockstep:
+# the chart bakes image.tag/appVersion per release.
+# Bump procedure: move ref.tag and metadata.yaml spec.version together, then
+# diff `helm template` of old vs new tag against the values in overlays/.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: stf-chart
+spec:
+  interval: 24h
+  url: https://github.com/DeviceFarmer/stf
+  ref:
+    tag: v3.12.0
+  # Only the chart is needed, not the repo's images and docs.
+  ignore: |
+    /*
+    !/kubernetes/helm
