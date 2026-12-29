@@ -4,7 +4,9 @@
 # never rebuild the chart. The tag is the chart AND app version in lockstep:
 # the chart bakes image.tag/appVersion per release.
 # Bumps: Renovate moves ref.tag and metadata.yaml spec.version in one PR; before
-# merging, diff `helm template` of old vs new tag against the values in overlays/.
+# merging, diff `helm template` of old vs new tag against the values in overlays/,
+# and confirm Deployment stf-auth still has a container named auth: the overlay's
+# CA post-renderer targets them and silently matches nothing if either is renamed.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:

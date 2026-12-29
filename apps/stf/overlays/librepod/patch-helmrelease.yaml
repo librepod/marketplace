@@ -17,6 +17,8 @@ spec:
         STF_AUTH_OAUTH2_OAUTH_USERINFO_URL: https://id.${BASE_DOMAIN:=libre.pod}/api/userinfo
         STF_AUTH_OAUTH2_OAUTH_CALLBACK_URL: https://stf.${BASE_DOMAIN:=libre.pod}/auth/oauth/callback
         STF_AUTH_OAUTH2_OAUTH_SCOPE: openid email profile
+        # Off by default in STF; without it the callback is open to login CSRF.
+        STF_AUTH_OAUTH2_OAUTH_STATE: "true"
         # Node appends this to its built-in roots (mounted by the post-renderer below).
         NODE_EXTRA_CA_CERTS: /mnt/root-ca/root_ca.crt
     android:

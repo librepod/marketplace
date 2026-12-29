@@ -10,8 +10,12 @@ resources:
 - externalsecret-ca.yaml
 
 images:
+# devicefarmer/adb is only ever published as :latest: digest-pinned for
+# reproducibility (IfNotPresent would otherwise never refresh it); renovate
+# refreshes the digest.
 - name: devicefarmer/adb
-  newTag: latest   # upstream publishes only :latest
+  # renovate: datasource=docker depName=devicefarmer/adb
+  digest: sha256:5c05ef874c42df632bada18e45ae8af82afe40a61e4b837fb4db14f7263b62f7
 
 patches:
 - path: ./patch-helmrelease.yaml

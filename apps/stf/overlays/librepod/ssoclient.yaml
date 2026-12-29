@@ -14,8 +14,9 @@ spec:
   expireInHours: 168
   output:
     secretName: stf-sso
-    # No issuer key: the chart loads the whole Secret as env and STF rejects unknown
-    # STF_AUTH_OAUTH2_* names (the endpoints are explicit values in the overlay).
+    # issuer stays at its default name OIDC_ISSUER: the chart loads the whole Secret
+    # as env, STF ignores names without its STF_AUTH_OAUTH2_ prefix and rejects
+    # unknown ones with it (the endpoints are explicit values in the overlay).
     keys:
       clientId: STF_AUTH_OAUTH2_OAUTH_CLIENT_ID
       clientSecret: STF_AUTH_OAUTH2_OAUTH_CLIENT_SECRET

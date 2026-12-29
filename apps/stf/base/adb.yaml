@@ -3,6 +3,8 @@
 # the provider talks to an ADB server we run. Privileged + host USB tree is the
 # only host access; no hostNetwork. Keys live on a PVC so phones keep trusting
 # this server across pod replacement instead of re-prompting for USB debugging.
+# No node pinning: a LibrePod is a single node, so this pod always lands on the
+# host the phones are plugged into. A multi-node cluster would need a nodeSelector.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,9 +32,18 @@ spec:
               containerPort: 5037
           securityContext:
             privileged: true
+          # Same probes as the chart's own adb unit: a wedged server gets restarted.
+          startupProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 2
+            failureThreshold: 90
           readinessProbe:
             tcpSocket: { port: adb }
             periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 20
+            failureThreshold: 6
           volumeMounts:
             - name: usb
               mountPath: /dev/bus/usb
@@ -42,6 +53,7 @@ spec:
         - name: usb
           hostPath:
             path: /dev/bus/usb
+            type: Directory
         - name: keys
           persistentVolumeClaim:
             claimName: adb-keys
