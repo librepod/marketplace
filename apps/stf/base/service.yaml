@@ -1,0 +1,163 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: triproxy-app
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: triproxy-app
+  ports:
+    - { name: sub, port: 7111, targetPort: 7111 }
+    - { name: dealer, port: 7112, targetPort: 7112 }
+    - { name: pull, port: 7113, targetPort: 7113 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: triproxy-dev
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: triproxy-dev
+  ports:
+    - { name: sub, port: 7111, targetPort: 7111 }
+    - { name: dealer, port: 7112, targetPort: 7112 }
+    - { name: pull, port: 7113, targetPort: 7113 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: auth
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: app
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: api
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: websocket
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: websocket
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: storage
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-image
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: storage-image
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-apk
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: storage-apk
+  ports:
+    - { name: http, port: 7100, targetPort: 7100 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adb
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: adb
+  ports:
+    - { name: adb, port: 5037, targetPort: 5037 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: provider
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: provider
+  ports:
+    - { name: p7400, port: 7400, targetPort: 7400 }
+    - { name: p7401, port: 7401, targetPort: 7401 }
+    - { name: p7402, port: 7402, targetPort: 7402 }
+    - { name: p7403, port: 7403, targetPort: 7403 }
+    - { name: p7404, port: 7404, targetPort: 7404 }
+    - { name: p7405, port: 7405, targetPort: 7405 }
+    - { name: p7406, port: 7406, targetPort: 7406 }
+    - { name: p7407, port: 7407, targetPort: 7407 }
+    - { name: p7408, port: 7408, targetPort: 7408 }
+    - { name: p7409, port: 7409, targetPort: 7409 }
+    - { name: p7410, port: 7410, targetPort: 7410 }
+    - { name: p7411, port: 7411, targetPort: 7411 }
+    - { name: p7412, port: 7412, targetPort: 7412 }
+    - { name: p7413, port: 7413, targetPort: 7413 }
+    - { name: p7414, port: 7414, targetPort: 7414 }
+    - { name: p7415, port: 7415, targetPort: 7415 }
+    - { name: p7416, port: 7416, targetPort: 7416 }
+    - { name: p7417, port: 7417, targetPort: 7417 }
+    - { name: p7418, port: 7418, targetPort: 7418 }
+    - { name: p7419, port: 7419, targetPort: 7419 }
+    - { name: p7420, port: 7420, targetPort: 7420 }
+    - { name: p7421, port: 7421, targetPort: 7421 }
+    - { name: p7422, port: 7422, targetPort: 7422 }
+    - { name: p7423, port: 7423, targetPort: 7423 }
+    - { name: p7424, port: 7424, targetPort: 7424 }
+    - { name: p7425, port: 7425, targetPort: 7425 }
+    - { name: p7426, port: 7426, targetPort: 7426 }
+    - { name: p7427, port: 7427, targetPort: 7427 }
+    - { name: p7428, port: 7428, targetPort: 7428 }
+    - { name: p7429, port: 7429, targetPort: 7429 }
+    - { name: p7430, port: 7430, targetPort: 7430 }
+    - { name: p7431, port: 7431, targetPort: 7431 }
+    - { name: p7432, port: 7432, targetPort: 7432 }
+    - { name: p7433, port: 7433, targetPort: 7433 }
+    - { name: p7434, port: 7434, targetPort: 7434 }
+    - { name: p7435, port: 7435, targetPort: 7435 }
+    - { name: p7436, port: 7436, targetPort: 7436 }
+    - { name: p7437, port: 7437, targetPort: 7437 }
+    - { name: p7438, port: 7438, targetPort: 7438 }
+    - { name: p7439, port: 7439, targetPort: 7439 }

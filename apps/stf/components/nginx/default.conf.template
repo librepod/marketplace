@@ -1,0 +1,52 @@
+# Rendered by the nginx image's envsubst entrypoint into conf.d/default.conf.
+# Only defined env vars are substituted, so nginx $variables below are safe.
+# Names must be FQDNs: nginx's resolver does not apply search domains, and a
+# variable proxy_pass resolves at request time, so nginx boots before backends exist.
+resolver $NGINX_LOCAL_RESOLVERS valid=10s ipv6=off;
+
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  '' close;
+}
+
+map $uri $stf_backend {
+  ~^/(auth|static/auth)/ auth.stf.svc.cluster.local:7100;
+  ~^/api/ api.stf.svc.cluster.local:7100;
+  ~^/socket\.io/ websocket.stf.svc.cluster.local:7100;
+  ~^/s/image/ storage-image.stf.svc.cluster.local:7100;
+  ~^/s/apk/ storage-apk.stf.svc.cluster.local:7100;
+  ~^/s/ storage.stf.svc.cluster.local:7100;
+  default app.stf.svc.cluster.local:7100;
+}
+
+server {
+  listen 7100;
+  client_max_body_size 1024m;
+
+  location = /healthz { access_log off; return 200 'ok'; }
+
+  # Device screen streams: provider ports 7400-7439 stay cluster-internal and
+  # are reached through this one origin (matches --min-port/--max-port).
+  location ~ ^/d/librepod/(74[0-3][0-9])/$ {
+    set $screen_port $1;
+    proxy_pass http://provider.stf.svc.cluster.local:$screen_port/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 3600s;
+  }
+  location /d/ { return 404; }
+
+  location / {
+    proxy_pass http://$stf_backend;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # TLS ends at Traefik; $scheme here would always be http.
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_read_timeout 3600s;
+  }
+}

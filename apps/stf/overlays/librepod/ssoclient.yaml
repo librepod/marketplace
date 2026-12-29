@@ -1,0 +1,21 @@
+apiVersion: marketplace.librepod.org/v1alpha1
+kind: SSOClient
+metadata:
+  name: stf-sso
+  namespace: stf
+spec:
+  clientId: stf
+  organization: librepod
+  redirectUris:
+    - "https://stf.${BASE_DOMAIN}/auth/oauth/callback"
+  scopes: [openid, profile, email]
+  grantTypes: [authorization_code, refresh_token]
+  tokenFormat: JWT-Standard
+  expireInHours: 168
+  output:
+    secretName: stf-sso
+    keys:
+      clientId: OAUTH_CLIENT_ID
+      clientSecret: OAUTH_CLIENT_SECRET
+      issuer: OAUTH_ISSUER
+  casdoorPolicy: retain

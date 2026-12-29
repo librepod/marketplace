@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rethinkdb
+spec:
+  replicas: 1
+  # Single writer on NFS: a surge pod would corrupt the data dir.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stf
+      app.kubernetes.io/component: rethinkdb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stf
+        app.kubernetes.io/component: rethinkdb
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: rethinkdb
+          image: rethinkdb
+          imagePullPolicy: IfNotPresent
+          args: [rethinkdb, --bind, all, --cache-size, "512"]
+          ports:
+            - name: driver
+              containerPort: 28015
+          readinessProbe:
+            tcpSocket: { port: driver }
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rethinkdb-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rethinkdb
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: stf
+    app.kubernetes.io/component: rethinkdb
+  ports:
+    - { name: driver, port: 28015, targetPort: driver }

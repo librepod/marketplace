@@ -1,0 +1,21 @@
+# Node appends NODE_EXTRA_CA_CERTS (set in base/auth.env) to its built-in roots,
+# so no bundle merge is needed — just mount the root CA where the env points.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+spec:
+  template:
+    spec:
+      containers:
+        - name: auth
+          volumeMounts:
+            - name: root-ca-cert
+              mountPath: /mnt/root-ca
+              readOnly: true
+      volumes:
+        - name: root-ca-cert
+          secret:
+            secretName: step-certificates-certs
+            items:
+              - { key: root_ca.crt, path: root_ca.crt }
