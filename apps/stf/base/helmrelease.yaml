@@ -31,10 +31,12 @@ spec:
       existingSecret: stf-sso
     database:
       bundled: true
-  # Bootstrap administrator (optional keys: an unset one preserves the owner).
+  # Bootstrap administrator. Not optional: an install that ran before ESO wrote
+  # stf-settings would bootstrap the default owner instead; this way it waits.
+  # The Secret carries the watch label (externalsecret.yaml), so a changed email
+  # reconciles now rather than at the next interval.
   valuesFrom:
     - kind: Secret
       name: stf-settings
       valuesKey: STF_ADMIN_EMAIL
       targetPath: bootstrap.adminEmail
-      optional: true

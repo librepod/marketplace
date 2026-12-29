@@ -67,3 +67,25 @@ spec:
   resources:
     requests:
       storage: 10Mi
+---
+# ADB has no client authentication and this server sits outside the chart's
+# NetworkPolicies, so only the release's USB provider may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adb
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: adb
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # matchExpressions, not matchLabels: kustomize's includeSelectors would add
+        # app.kubernetes.io/name, which the chart's pods do not carry.
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [stf] }
+              - { key: app.kubernetes.io/component, operator: In, values: [android-usb] }   # chart: android-<provider name>
+      ports:
+        - { protocol: TCP, port: 5037 }
