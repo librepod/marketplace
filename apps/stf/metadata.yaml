@@ -9,8 +9,10 @@ spec:
   category: Development
   website: "https://github.com/DeviceFarmer/stf"
 
-  # Helm type, not tracked by Renovate: spec.version is the chart's baked app
-  # version and moves with GitRepository ref.tag (v<version>) in base/gitrepository.yaml.
+  # spec.version is the chart's baked app version; it moves with GitRepository
+  # ref.tag (v<version>) in base/gitrepository.yaml, which Renovate's flux manager
+  # bumps in the same grouped PR. extractVersion strips the tag's v.
+  # renovate: datasource=github-tags depName=DeviceFarmer/stf extractVersion=^v(?<version>.*)$
   version: "3.12.0"
 
   source:

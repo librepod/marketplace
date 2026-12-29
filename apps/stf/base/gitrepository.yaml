@@ -3,8 +3,8 @@
 # so the HelmRelease must use reconcileStrategy: Revision or a new tag would
 # never rebuild the chart. The tag is the chart AND app version in lockstep:
 # the chart bakes image.tag/appVersion per release.
-# Bump procedure: move ref.tag and metadata.yaml spec.version together, then
-# diff `helm template` of old vs new tag against the values in overlays/.
+# Bumps: Renovate moves ref.tag and metadata.yaml spec.version in one PR; before
+# merging, diff `helm template` of old vs new tag against the values in overlays/.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
