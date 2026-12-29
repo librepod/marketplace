@@ -1,0 +1,23 @@
+apiVersion: marketplace.librepod.org/v1alpha1
+kind: SSOClient
+metadata:
+  name: stf-sso
+  namespace: stf
+spec:
+  clientId: stf
+  organization: librepod
+  redirectUris:
+    - "https://stf.${BASE_DOMAIN}/auth/oauth/callback"
+  scopes: [openid, profile, email]
+  grantTypes: [authorization_code, refresh_token]
+  tokenFormat: JWT-Standard
+  expireInHours: 168
+  output:
+    secretName: stf-sso
+    # issuer stays at its default name OIDC_ISSUER: the chart loads the whole Secret
+    # as env, STF ignores names without its STF_AUTH_OAUTH2_ prefix and rejects
+    # unknown ones with it (the endpoints are explicit values in the overlay).
+    keys:
+      clientId: STF_AUTH_OAUTH2_OAUTH_CLIENT_ID
+      clientSecret: STF_AUTH_OAUTH2_OAUTH_CLIENT_SECRET
+  casdoorPolicy: retain

@@ -10,7 +10,7 @@
   prHourlyLimit: 0,
   prConcurrentLimit: 0,
   kustomize: { managerFilePatterns: ["/apps/.*/overlays/.*/kustomization\\.ya?ml/", "/components/.*/kustomization\\.ya?ml/"] },
-  flux: { managerFilePatterns: ["/apps/.*/base/ocirepository\\.ya?ml/"] },
+  flux: { managerFilePatterns: ["/apps/.*/base/(ocirepository|gitrepository)\\.ya?ml/"] },
   customManagers: [
     {
       customType: "regex",

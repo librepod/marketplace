@@ -1,0 +1,94 @@
+apiVersion: marketplace/v1
+kind: AppDefinition
+metadata:
+  name: stf
+spec:
+  displayName: "STF"
+  description: "Control Android phones plugged into your LibrePod from any browser, over the tailnet"
+  icon: "https://raw.githubusercontent.com/DeviceFarmer/stf/master/res/common/logo/exports/STF-128.png"
+  category: Development
+  website: "https://github.com/DeviceFarmer/stf"
+
+  # spec.version is the chart's baked app version; it moves with GitRepository
+  # ref.tag (v<version>) in base/gitrepository.yaml, which Renovate's flux manager
+  # bumps in the same grouped PR. extractVersion strips the tag's v.
+  # renovate: datasource=github-tags depName=DeviceFarmer/stf extractVersion=^v(?<version>.*)$
+  version: "3.12.0"
+
+  source:
+    type: oci-kustomize
+    url: "oci://ghcr.io/librepod/marketplace/apps/stf"
+    path: ./overlays/librepod
+
+  # The chart exposes no free-form env hook, so allowCustom stays closed.
+  settings:
+    items:
+      - name: SECRET
+        sensitive: true
+        generate:
+          length: 64
+      - name: STF_ADMIN_EMAIL
+        label: "Administrator email"
+        description: "The Casdoor account with this email gets STF administrator rights"
+        type: string
+        required: true
+        sensitive: false
+
+  dependencies:
+    required:
+      - kind: IngressController
+        description: "Traefik (provided by traefik app)"
+      - kind: StorageClass
+        description: "nfs-client (provided by nfs-provisioner app)"
+      - kind: SSOProvider
+        description: "Casdoor SSO (provided by casdoor-sso-controller)"
+
+  templates:
+    source: |
+      apiVersion: source.toolkit.fluxcd.io/v1
+      kind: OCIRepository
+      metadata:
+        name: marketplace-stf
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "stf"
+      spec:
+        interval: 10m
+        url: oci://ghcr.io/librepod/marketplace/apps/stf
+        ref:
+          tag: "__VERSION__"
+    release: |
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: marketplace-stf
+        namespace: flux-system
+        labels:
+          marketplace.io/managed: "true"
+          marketplace.io/app: "stf"
+      spec:
+        dependsOn:
+          - name: traefik
+          - name: storage
+          - name: external-secrets
+          - name: casdoor-sso-controller
+        force: true
+        interval: 1h
+        retryInterval: 2m
+        timeout: 10m
+        sourceRef:
+          kind: OCIRepository
+          name: marketplace-stf
+        path: ./overlays/librepod
+        prune: true
+        wait: true
+        postBuild:
+          substitute:
+            BASE_DOMAIN: "${BASE_DOMAIN}"
+    kustomization: |
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - source.yaml
+        - release.yaml

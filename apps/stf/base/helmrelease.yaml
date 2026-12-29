@@ -1,0 +1,42 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: stf        # release name == chart name, so resources are named stf-<unit>
+spec:
+  interval: 12h
+  timeout: 10m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 2m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 3m
+  chart:
+    spec:
+      chart: ./kubernetes/helm
+      reconcileStrategy: Revision
+      interval: 12h
+      sourceRef:
+        kind: GitRepository
+        name: stf-chart
+  values:
+    # image.tag is deliberately not set: the chart's baked tag is the version.
+    session:
+      existingSecret: stf-settings
+      key: SECRET
+    auth:
+      type: oauth2
+      existingSecret: stf-sso
+    database:
+      bundled: true
+  # Bootstrap administrator. Not optional: an install that ran before ESO wrote
+  # stf-settings would bootstrap the default owner instead; this way it waits.
+  # The Secret carries the watch label (externalsecret.yaml), so a changed email
+  # reconciles now rather than at the next interval.
+  valuesFrom:
+    - kind: Secret
+      name: stf-settings
+      valuesKey: STF_ADMIN_EMAIL
+      targetPath: bootstrap.adminEmail
