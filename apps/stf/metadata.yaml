@@ -4,7 +4,7 @@ metadata:
   name: stf
 spec:
   displayName: "STF"
-  description: "Control Android phones plugged into your LibrePod from any browser, over the tailnet"
+  description: "Android emulator farm: use an Android device from any browser, or drive it with adb, Maestro or Android Studio over the tailnet. Requires a node with KVM (/dev/kvm)"
   icon: "https://raw.githubusercontent.com/DeviceFarmer/stf/master/res/common/logo/exports/STF-128.png"
   category: Development
   website: "https://github.com/DeviceFarmer/stf"
@@ -24,6 +24,10 @@ spec:
   settings:
     items:
       - name: SECRET
+        sensitive: true
+        generate:
+          length: 64
+      - name: STF_ADB_TUNNEL_GATEWAY_TOKEN
         sensitive: true
         generate:
           length: 64

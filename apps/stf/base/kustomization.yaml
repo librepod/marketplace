@@ -14,4 +14,4 @@ resources:
 - externalsecret.yaml
 - gitrepository.yaml
 - helmrelease.yaml
-- adb.yaml
+- emulator.yaml

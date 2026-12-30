@@ -1,0 +1,100 @@
+# One headless Android emulator for STF to serve. The image runs its own ADB
+# server on 0.0.0.0:5037 next to the emulator, so the chart's provider points
+# `externalAdb` here and sees the emulator as the local device emulator-5554
+# (no --allow-remote, which the chart's ADB gateway forbids).
+# Privileged because a plain container cannot open /dev/kvm (verified on a k3s
+# node: EPERM); there is no host USB or hostNetwork. A LibrePod is one node, so
+# no node pinning; the CharDevice hostPath makes a node without KVM fail loudly.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: emulator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: emulator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: emulator
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: emulator
+          image: halimqarroum/docker-android
+          imagePullPolicy: IfNotPresent
+          env:
+            # The image defaults to 8 GiB / 4 cores.
+            - { name: MEMORY, value: "3072" }
+            - { name: CORES, value: "2" }
+          ports:
+            - name: adb
+              containerPort: 5037
+          securityContext:
+            privileged: true
+          # The ADB server is up within seconds; STF tracks the emulator's own boot.
+          startupProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 5Gi }
+          volumeMounts:
+            - name: kvm
+              mountPath: /dev/kvm
+            - name: avd
+              mountPath: /data   # ANDROID_AVD_HOME: a fresh device on every pod start
+      volumes:
+        - name: kvm
+          hostPath:
+            path: /dev/kvm
+            type: CharDevice
+        - name: avd
+          emptyDir:
+            sizeLimit: 16Gi   # the userdata partition is capped at 8 GiB
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: emulator
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: emulator
+  ports:
+    - { name: adb, port: 5037, targetPort: adb }
+---
+# The emulator skips ADB auth and sits outside the chart's NetworkPolicies, so
+# only the release's provider may reach its ADB server (and nothing reaches the
+# console/ADB ports 5554/5555 the image also opens).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: emulator
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: emulator
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # matchExpressions, not matchLabels: kustomize's includeSelectors would add
+        # app.kubernetes.io/name, which the chart's pods do not carry.
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [stf] }
+              - { key: app.kubernetes.io/component, operator: In, values: [android-emulator] }   # chart: android-<provider name>
+      ports:
+        - { protocol: TCP, port: 5037 }
