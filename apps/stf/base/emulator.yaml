@@ -10,6 +10,10 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: emulator
+  annotations:
+    # volumeClaimTemplates is immutable: let Flux recreate the StatefulSet when it
+    # changes (pods restart; the claims and their devices stay).
+    kustomize.toolkit.fluxcd.io/force: Enabled
 spec:
   serviceName: emulator
   podManagementPolicy: Parallel
@@ -23,6 +27,15 @@ spec:
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
+      initContainers:
+        # A pod killed mid-run leaves the emulator's AVD locks behind on the
+        # persistent volume, and the next start refuses the "running" device.
+        - name: clear-avd-locks
+          image: halimqarroum/docker-android
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "rm -rf /data/*.avd/*.lock /data/*.avd/*.lock.*"]
+          volumeMounts:
+            - { name: avd, mountPath: /data }
       containers:
         - name: emulator
           image: halimqarroum/docker-android
@@ -54,15 +67,24 @@ spec:
             - name: kvm
               mountPath: /dev/kvm
             - name: avd
-              mountPath: /data   # ANDROID_AVD_HOME: a fresh device on every pod start
+              mountPath: /data   # ANDROID_AVD_HOME: the image reuses an AVD it finds here
       volumes:
         - name: kvm
           hostPath:
             path: /dev/kvm
             type: CharDevice
-        - name: avd
-          emptyDir:
-            sizeLimit: 16Gi   # the userdata partition is capped at 8 GiB
+  # One claim per ordinal, so emulator-N keeps its device (installed apps,
+  # accounts, data) across restarts and scale-down/up. Scaling down keeps the
+  # claim; the namespace's deletion on uninstall removes it.
+  volumeClaimTemplates:
+    - metadata:
+        name: avd
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: nfs-client
+        resources:
+          requests:
+            storage: 16Gi   # the userdata partition is capped at 8 GiB
 ---
 apiVersion: v1
 kind: Service
