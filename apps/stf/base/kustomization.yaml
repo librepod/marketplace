@@ -26,3 +26,10 @@ configMapGenerator:
     annotations:
       # conductor.sh uses ${...}; Flux's postBuild must leave it alone
       kustomize.toolkit.fluxcd.io/substitute: disabled
+- name: emulator-scripts
+  files:
+  - prepare-avd.sh
+  options:
+    annotations:
+      # prepare-avd.sh uses ${...}; Flux's postBuild must leave it alone
+      kustomize.toolkit.fluxcd.io/substitute: disabled

@@ -1,13 +1,16 @@
 name: stf-conductor
 
-# Runs apps/stf's adb conductor against stub adb/wget (scripts/test-stf-conductor.sh),
-# under dash: the shell of the devicefarmer/adb image it ships in.
+# Runs apps/stf's adb conductor against stub adb/wget (scripts/test-stf-conductor.sh)
+# and the emulator's prepare-avd.sh against a fixture AVD home
+# (scripts/test-stf-prepare-avd.sh), under dash: /bin/sh in both images.
 on:
   pull_request:
     branches: [master]
     paths:
       - "apps/stf/base/conductor.sh"
       - "scripts/test-stf-conductor.sh"
+      - "apps/stf/base/prepare-avd.sh"
+      - "scripts/test-stf-prepare-avd.sh"
       - ".github/workflows/stf-conductor.yaml"
   workflow_dispatch:
 
@@ -23,3 +26,8 @@ jobs:
         env:
           SH: dash
         run: bash scripts/test-stf-conductor.sh
+
+      - name: Run the prepare-avd tests
+        env:
+          SH: dash
+        run: bash scripts/test-stf-prepare-avd.sh

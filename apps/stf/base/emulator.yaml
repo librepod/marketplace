@@ -11,8 +11,10 @@ kind: StatefulSet
 metadata:
   name: emulator
   annotations:
-    # volumeClaimTemplates is immutable: let Flux recreate the StatefulSet when it
-    # changes (pods restart; the claims and their devices stay).
+    # volumeClaimTemplates (like the selector and serviceName) is immutable: let
+    # Flux recreate the StatefulSet when it changes, rather than stall. The pods
+    # restart, the claims and their devices stay, and the recreated StatefulSet
+    # runs 1 replica until the conductor's next pass (10 s) scales it back.
     kustomize.toolkit.fluxcd.io/force: Enabled
 spec:
   serviceName: emulator
@@ -28,13 +30,14 @@ spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
       initContainers:
-        # A pod killed mid-run leaves the emulator's AVD locks behind on the
-        # persistent volume, and the next start refuses the "running" device.
-        - name: clear-avd-locks
+        # Same image as the emulator, so it checks the AVD against the system
+        # image that will actually boot it (prepare-avd.sh).
+        - name: prepare-avd
           image: halimqarroum/docker-android
           imagePullPolicy: IfNotPresent
-          command: ["sh", "-c", "rm -rf /data/*.avd/*.lock /data/*.avd/*.lock.*"]
+          command: ["sh", "/scripts/prepare-avd.sh"]
           volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
             - { name: avd, mountPath: /data }
       containers:
         - name: emulator
@@ -69,13 +72,18 @@ spec:
             - name: avd
               mountPath: /data   # ANDROID_AVD_HOME: the image reuses an AVD it finds here
       volumes:
+        - name: scripts
+          configMap:
+            name: emulator-scripts
         - name: kvm
           hostPath:
             path: /dev/kvm
             type: CharDevice
   # One claim per ordinal, so emulator-N keeps its device (installed apps,
   # accounts, data) across restarts and scale-down/up. Scaling down keeps the
-  # claim; the namespace's deletion on uninstall removes it.
+  # claim. nfs-client is Retain and names the folder <namespace>/<claim>, so an
+  # uninstall leaves each device's folder on the NFS share (up to 16Gi each,
+  # for every ordinal ever scaled up) and a reinstall picks the devices back up.
   volumeClaimTemplates:
     - metadata:
         name: avd
