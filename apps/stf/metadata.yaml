@@ -13,7 +13,7 @@ spec:
   # ref.tag (v<version>) in base/gitrepository.yaml, which Renovate's flux manager
   # bumps in the same grouped PR. extractVersion strips the tag's v.
   # renovate: datasource=github-tags depName=DeviceFarmer/stf extractVersion=^v(?<version>.*)$
-  version: "3.12.0"
+  version: "3.13.0"
 
   source:
     type: oci-kustomize
