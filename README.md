@@ -416,3 +416,16 @@ A development Kubernetes cluster is available for testing. See
 [FLUX_WORKFLOW.md](docs/FLUX_WORKFLOW.md) for the full developer workflow
 including validating manifests locally, diffing against the live cluster,
 and testing from feature branches.
+
+The maintainer tracks issues with [beads](https://github.com/steveyegge/beads) (`bd`) on a
+private Dolt server; contributors don't need it and can skip this. Maintainers run once per clone:
+
+```bash
+git config core.hooksPath scripts/git-hooks
+```
+
+`bd` trusts a Dolt server separately for each worktree path, so it refuses to
+connect from a new git worktree. The `post-checkout` hook copies the main
+checkout's trust to every new worktree (it needs `jq`). On a new machine, confirm
+the server once in the main checkout with
+`BEADS_DOLT_SERVER_HOST=<host> bd dolt status`.
