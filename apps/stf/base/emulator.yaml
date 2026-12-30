@@ -10,6 +10,12 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: emulator
+  annotations:
+    # volumeClaimTemplates (like the selector and serviceName) is immutable: let
+    # Flux recreate the StatefulSet when it changes, rather than stall. The pods
+    # restart, the claims and their devices stay, and the recreated StatefulSet
+    # runs 1 replica until the conductor's next pass (10 s) scales it back.
+    kustomize.toolkit.fluxcd.io/force: Enabled
 spec:
   serviceName: emulator
   podManagementPolicy: Parallel
@@ -23,6 +29,16 @@ spec:
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
+      initContainers:
+        # Same image as the emulator, so it checks the AVD against the system
+        # image that will actually boot it (prepare-avd.sh).
+        - name: prepare-avd
+          image: halimqarroum/docker-android
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "/scripts/prepare-avd.sh"]
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: avd, mountPath: /data }
       containers:
         - name: emulator
           image: halimqarroum/docker-android
@@ -54,15 +70,29 @@ spec:
             - name: kvm
               mountPath: /dev/kvm
             - name: avd
-              mountPath: /data   # ANDROID_AVD_HOME: a fresh device on every pod start
+              mountPath: /data   # ANDROID_AVD_HOME: the image reuses an AVD it finds here
       volumes:
+        - name: scripts
+          configMap:
+            name: emulator-scripts
         - name: kvm
           hostPath:
             path: /dev/kvm
             type: CharDevice
-        - name: avd
-          emptyDir:
-            sizeLimit: 16Gi   # the userdata partition is capped at 8 GiB
+  # One claim per ordinal, so emulator-N keeps its device (installed apps,
+  # accounts, data) across restarts and scale-down/up. Scaling down keeps the
+  # claim. nfs-client is Retain and names the folder <namespace>/<claim>, so an
+  # uninstall leaves each device's folder on the NFS share (up to 16Gi each,
+  # for every ordinal ever scaled up) and a reinstall picks the devices back up.
+  volumeClaimTemplates:
+    - metadata:
+        name: avd
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: nfs-client
+        resources:
+          requests:
+            storage: 16Gi   # the userdata partition is capped at 8 GiB
 ---
 apiVersion: v1
 kind: Service
