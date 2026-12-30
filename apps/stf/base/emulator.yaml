@@ -1,0 +1,97 @@
+# Headless Android emulators for STF, so Maestro can shard a test run across
+# them. The adb pod's conductor (conductor.sh) sets replicas from the EMULATORS
+# setting, so this manifest leaves replicas out and Flux never fights it, and
+# connects its shared ADB server to each pod as emulator-N.emulator:5555: a
+# stable serial per ordinal, which STF keys devices by.
+# Privileged because a plain container cannot open /dev/kvm (verified on a k3s
+# node: EPERM); there is no host USB or hostNetwork. A LibrePod is one node, so
+# no node pinning; the CharDevice hostPath makes a node without KVM fail loudly.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: emulator
+spec:
+  serviceName: emulator
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: emulator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: emulator
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: emulator
+          image: halimqarroum/docker-android
+          imagePullPolicy: IfNotPresent
+          env:
+            # The image defaults to 8 GiB / 4 cores.
+            - { name: MEMORY, value: "3072" }
+            - { name: CORES, value: "2" }
+          ports:
+            - name: adb
+              containerPort: 5555   # the emulator's ADB transport, forwarded onto the pod IP
+          startupProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            privileged: true
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 5Gi }
+          volumeMounts:
+            - name: kvm
+              mountPath: /dev/kvm
+            - name: avd
+              mountPath: /data   # ANDROID_AVD_HOME: a fresh device on every pod start
+      volumes:
+        - name: kvm
+          hostPath:
+            path: /dev/kvm
+            type: CharDevice
+        - name: avd
+          emptyDir:
+            sizeLimit: 16Gi   # the userdata partition is capped at 8 GiB
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: emulator
+spec:
+  clusterIP: None   # headless: per-pod names emulator-N.emulator
+  publishNotReadyAddresses: true   # resolvable while booting, so the conductor can connect early
+  selector:
+    app.kubernetes.io/component: emulator
+  ports:
+    - { name: adb, port: 5555, targetPort: adb }
+---
+# The emulators skip ADB auth and sit outside the chart's NetworkPolicies, so
+# only the shared ADB server may reach them (and nothing reaches the console
+# port 5554 or the in-pod ADB server the image also opens).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: emulator
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: emulator
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: adb
+      ports:
+        - { protocol: TCP, port: 5555 }

@@ -10,9 +10,12 @@ resources:
 - externalsecret-ca.yaml
 
 images:
-# devicefarmer/adb is only ever published as :latest: digest-pinned for
-# reproducibility (IfNotPresent would otherwise never refresh it); renovate
-# refreshes the digest.
+# The api-33 tag is rebuilt in place: digest-pinned for reproducibility
+# (IfNotPresent would otherwise never refresh it); renovate refreshes the digest.
+- name: halimqarroum/docker-android
+  newTag: api-33
+  digest: sha256:0804f0c30234db0fb711910c569f13312bc3cfa354cb66c8e0db6a4e66edfb95
+# devicefarmer/adb is only ever published as :latest: digest-pinned likewise.
 - name: devicefarmer/adb
   # renovate: datasource=docker depName=devicefarmer/adb
   digest: sha256:5c05ef874c42df632bada18e45ae8af82afe40a61e4b837fb4db14f7263b62f7
@@ -21,6 +24,3 @@ patches:
 - path: ./patch-helmrelease.yaml
   target:
     kind: HelmRelease
-- path: ./patch-storage-class.yaml
-  target:
-    kind: PersistentVolumeClaim

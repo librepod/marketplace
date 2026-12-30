@@ -1,10 +1,7 @@
-# The chart refuses a USB provider without an explicit kubernetes.io/hostname,
-# which a portable repo cannot know. Its supported alternative is `externalAdb`:
-# the provider talks to an ADB server we run. Privileged + host USB tree is the
-# only host access; no hostNetwork. Keys live on a PVC so phones keep trusting
-# this server across pod replacement instead of re-prompting for USB debugging.
-# No node pinning: a LibrePod is a single node, so this pod always lands on the
-# host the phones are plugged into. A multi-node cluster would need a nodeSelector.
+# The shared ADB server STF's provider talks to (externalAdb: adb:5037). Its
+# conductor (conductor.sh) connects it to every emulator pod over the network,
+# so the provider runs with --allow-remote, and scales the emulators to the
+# EMULATORS setting. Unprivileged: it touches no host device.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,21 +19,23 @@ spec:
         app.kubernetes.io/component: adb
     spec:
       enableServiceLinks: false
-      automountServiceAccountToken: false
+      serviceAccountName: adb   # scales StatefulSet/emulator (Role below)
       containers:
         - name: adb
           image: devicefarmer/adb
           imagePullPolicy: IfNotPresent
+          command: ["sh", "/scripts/conductor.sh"]
+          env:
+            # MAX matches the provider's capacity (overlay) and the setting's options.
+            - { name: MAX_EMULATORS, value: "6" }
+            - { name: DEFAULT_EMULATORS, value: "1" }
           ports:
             - name: adb
               containerPort: 5037
-          securityContext:
-            privileged: true
-          # Same probes as the chart's own adb unit: a wedged server gets restarted.
           startupProbe:
             tcpSocket: { port: adb }
             periodSeconds: 2
-            failureThreshold: 90
+            failureThreshold: 30
           readinessProbe:
             tcpSocket: { port: adb }
             periodSeconds: 5
@@ -44,19 +43,22 @@ spec:
             tcpSocket: { port: adb }
             periodSeconds: 20
             failureThreshold: 6
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 256Mi }
           volumeMounts:
-            - name: usb
-              mountPath: /dev/bus/usb
-            - name: keys
-              mountPath: /root/.android
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: settings, mountPath: /settings, readOnly: true }
       volumes:
-        - name: usb
-          hostPath:
-            path: /dev/bus/usb
-            type: Directory
-        - name: keys
-          persistentVolumeClaim:
-            claimName: adb-keys
+        - name: scripts
+          configMap:
+            name: adb-conductor
+        - name: settings
+          secret:
+            secretName: stf-settings
+            optional: true   # no key yet (older install): the conductor uses its default
+            items:
+              - { key: EMULATORS, path: EMULATORS }
 ---
 apiVersion: v1
 kind: Service
@@ -70,18 +72,34 @@ spec:
     - { name: adb, port: 5037, targetPort: adb }
 ---
 apiVersion: v1
-kind: PersistentVolumeClaim
+kind: ServiceAccount
 metadata:
-  name: adb-keys
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 10Mi
+  name: adb
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: adb-scale-emulators
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets/scale]
+    resourceNames: [emulator]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: adb-scale-emulators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: adb-scale-emulators
+subjects:
+  - kind: ServiceAccount
+    name: adb
 ---
 # ADB has no client authentication and this server sits outside the chart's
-# NetworkPolicies, so only the release's USB provider may reach it.
+# NetworkPolicies, so only the release's provider may reach it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -98,6 +116,6 @@ spec:
         - podSelector:
             matchExpressions:
               - { key: app.kubernetes.io/instance, operator: In, values: [stf] }
-              - { key: app.kubernetes.io/component, operator: In, values: [android-usb] }   # chart: android-<provider name>
+              - { key: app.kubernetes.io/component, operator: In, values: [android-emulator] }   # chart: android-<provider name>
       ports:
         - { protocol: TCP, port: 5037 }

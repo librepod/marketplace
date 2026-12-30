@@ -4,7 +4,7 @@ metadata:
   name: stf
 spec:
   displayName: "STF"
-  description: "Control Android phones plugged into your LibrePod from any browser, over the tailnet"
+  description: "Android emulator farm (~5 GB RAM per emulator): use Android devices from any browser, or drive it with adb, Maestro or Android Studio over the tailnet. Requires a node with KVM (/dev/kvm)"
   icon: "https://raw.githubusercontent.com/DeviceFarmer/stf/master/res/common/logo/exports/STF-128.png"
   category: Development
   website: "https://github.com/DeviceFarmer/stf"
@@ -24,6 +24,16 @@ spec:
   settings:
     items:
       - name: SECRET
+        sensitive: true
+        generate:
+          length: 64
+      - name: EMULATORS
+        label: "Number of emulators"
+        description: "How many Android emulators to run, e.g. one per Maestro shard. Each needs about 5 GB of RAM; 0 turns them all off. Changes apply within a few minutes"
+        options: [0, 1, 2, 3, 4, 5, 6]
+        default: 1
+        sensitive: false
+      - name: STF_ADB_TUNNEL_GATEWAY_TOKEN
         sensitive: true
         generate:
           length: 64

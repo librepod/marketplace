@@ -23,11 +23,21 @@ spec:
         NODE_EXTRA_CA_CERTS: /mnt/root-ca/root_ca.crt
     android:
       providers:
-        - name: usb
-          capacity: 8          # 8 devices, ports 7400-7431, served through the proxy
-          externalAdb:
-            host: adb          # base/adb.yaml
-            port: 5037
+        # One provider for all emulators: base/adb.yaml's shared ADB server holds
+        # them as network devices (emulator-N.emulator:5555), hence --allow-remote.
+        # The gateway's tunnels never reach that server (they end at the provider's
+        # Remote ADB ports), so its warning against --allow-remote, written for
+        # `stf local`, does not apply here.
+        - name: emulator
+          capacity: 6          # = MAX_EMULATORS in base/adb.yaml and the setting's options
+          externalAdb: { host: adb, port: 5037 }
+          extraArgs: [--allow-remote]
+    # Lets Maestro, Android Studio or adb on a user's machine reach the emulator
+    # with the stc CLI through the HTTPS origin; /adb-tunnel/ is routed by the
+    # chart's proxy. The token (generated setting) also lights STF's ADB badge.
+    adbGateway:
+      enabled: true
+      existingSecret: stf-settings
   postRenderers:
     # The chart has no volume hook for the auth unit; mount the private CA there.
     # Targets the stable name stf-auth (release stf + component auth).

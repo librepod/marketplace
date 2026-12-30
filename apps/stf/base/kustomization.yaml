@@ -14,4 +14,15 @@ resources:
 - externalsecret.yaml
 - gitrepository.yaml
 - helmrelease.yaml
+- emulator.yaml
 - adb.yaml
+
+configMapGenerator:
+- name: adb-conductor
+  files:
+  - conductor.sh
+  options:
+    # The name hash rolls the adb pod when conductor.sh changes.
+    annotations:
+      # conductor.sh uses ${...}; Flux's postBuild must leave it alone
+      kustomize.toolkit.fluxcd.io/substitute: disabled
