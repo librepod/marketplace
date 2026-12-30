@@ -15,3 +15,15 @@ resources:
 - gitrepository.yaml
 - helmrelease.yaml
 - emulator.yaml
+- adb.yaml
+
+configMapGenerator:
+- name: adb-conductor
+  files:
+  - conductor.sh
+  options:
+    # adb.yaml mounts it by name
+    disableNameSuffixHash: true
+    annotations:
+      # conductor.sh uses ${...}; Flux's postBuild must leave it alone
+      kustomize.toolkit.fluxcd.io/substitute: disabled

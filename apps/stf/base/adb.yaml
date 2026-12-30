@@ -1,0 +1,121 @@
+# The shared ADB server STF's provider talks to (externalAdb: adb:5037). Its
+# conductor (conductor.sh) connects it to every emulator pod over the network,
+# so the provider runs with --allow-remote, and scales the emulators to the
+# EMULATORS setting. Unprivileged: it touches no host device.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adb
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: adb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: adb
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: adb   # scales StatefulSet/emulator (Role below)
+      containers:
+        - name: adb
+          image: devicefarmer/adb
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "/scripts/conductor.sh"]
+          env:
+            # MAX matches the provider's capacity (overlay) and the setting's options.
+            - { name: MAX_EMULATORS, value: "6" }
+            - { name: DEFAULT_EMULATORS, value: "3" }
+          ports:
+            - name: adb
+              containerPort: 5037
+          startupProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: adb }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: settings, mountPath: /settings, readOnly: true }
+      volumes:
+        - name: scripts
+          configMap:
+            name: adb-conductor
+        - name: settings
+          secret:
+            secretName: stf-settings
+            optional: true   # no key yet (older install): the conductor uses its default
+            items:
+              - { key: EMULATORS, path: EMULATORS }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adb
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: adb
+  ports:
+    - { name: adb, port: 5037, targetPort: adb }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: adb
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: adb-scale-emulators
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets/scale]
+    resourceNames: [emulator]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: adb-scale-emulators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: adb-scale-emulators
+subjects:
+  - kind: ServiceAccount
+    name: adb
+---
+# ADB has no client authentication and this server sits outside the chart's
+# NetworkPolicies, so only the release's provider may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adb
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: adb
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # matchExpressions, not matchLabels: kustomize's includeSelectors would add
+        # app.kubernetes.io/name, which the chart's pods do not carry.
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [stf] }
+              - { key: app.kubernetes.io/component, operator: In, values: [android-emulator] }   # chart: android-<provider name>
+      ports:
+        - { protocol: TCP, port: 5037 }

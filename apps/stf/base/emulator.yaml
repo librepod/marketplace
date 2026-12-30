@@ -1,18 +1,18 @@
-# One headless Android emulator for STF to serve. The image runs its own ADB
-# server on 0.0.0.0:5037 next to the emulator, so the chart's provider points
-# `externalAdb` here and sees the emulator as the local device emulator-5554
-# (no --allow-remote, which the chart's ADB gateway forbids).
+# Headless Android emulators for STF, so Maestro can shard a test run across
+# them. The adb pod's conductor (conductor.sh) sets replicas from the EMULATORS
+# setting, so this manifest leaves replicas out and Flux never fights it, and
+# connects its shared ADB server to each pod as emulator-N.emulator:5555: a
+# stable serial per ordinal, which STF keys devices by.
 # Privileged because a plain container cannot open /dev/kvm (verified on a k3s
 # node: EPERM); there is no host USB or hostNetwork. A LibrePod is one node, so
 # no node pinning; the CharDevice hostPath makes a node without KVM fail loudly.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: emulator
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  serviceName: emulator
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app.kubernetes.io/component: emulator
@@ -33,10 +33,7 @@ spec:
             - { name: CORES, value: "2" }
           ports:
             - name: adb
-              containerPort: 5037
-          securityContext:
-            privileged: true
-          # The ADB server is up within seconds; STF tracks the emulator's own boot.
+              containerPort: 5555   # the emulator's ADB transport, forwarded onto the pod IP
           startupProbe:
             tcpSocket: { port: adb }
             periodSeconds: 2
@@ -48,6 +45,8 @@ spec:
             tcpSocket: { port: adb }
             periodSeconds: 20
             failureThreshold: 6
+          securityContext:
+            privileged: true
           resources:
             requests: { cpu: "2", memory: 4Gi }
             limits: { memory: 5Gi }
@@ -70,15 +69,16 @@ kind: Service
 metadata:
   name: emulator
 spec:
-  type: ClusterIP
+  clusterIP: None   # headless: per-pod names emulator-N.emulator
+  publishNotReadyAddresses: true   # resolvable while booting, so the conductor can connect early
   selector:
     app.kubernetes.io/component: emulator
   ports:
-    - { name: adb, port: 5037, targetPort: adb }
+    - { name: adb, port: 5555, targetPort: adb }
 ---
-# The emulator skips ADB auth and sits outside the chart's NetworkPolicies, so
-# only the release's provider may reach its ADB server (and nothing reaches the
-# console/ADB ports 5554/5555 the image also opens).
+# The emulators skip ADB auth and sit outside the chart's NetworkPolicies, so
+# only the shared ADB server may reach them (and nothing reaches the console
+# port 5554 or the in-pod ADB server the image also opens).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -90,11 +90,8 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        # matchExpressions, not matchLabels: kustomize's includeSelectors would add
-        # app.kubernetes.io/name, which the chart's pods do not carry.
         - podSelector:
-            matchExpressions:
-              - { key: app.kubernetes.io/instance, operator: In, values: [stf] }
-              - { key: app.kubernetes.io/component, operator: In, values: [android-emulator] }   # chart: android-<provider name>
+            matchLabels:
+              app.kubernetes.io/component: adb
       ports:
-        - { protocol: TCP, port: 5037 }
+        - { protocol: TCP, port: 5555 }
