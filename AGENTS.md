@@ -2,6 +2,8 @@
 
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
+> **Contributors:** the issue database lives on the maintainer's private Dolt server. If `bd` is not installed or cannot connect, skip every beads step in this file and track work however you normally would. Do not try to fix or set up the connection.
+
 > **Architecture in one line:** Issues live in a Dolt server database; cross-machine sync just works natively.
 
 ## Quick Reference
