@@ -31,7 +31,7 @@ spec:
         label: "Number of emulators"
         description: "How many Android emulators to run, e.g. one per Maestro shard. Each needs about 5 GB of RAM; 0 turns them all off. Changes apply within a few minutes"
         options: [0, 1, 2, 3, 4, 5, 6]
-        default: 3
+        default: 1
         sensitive: false
       - name: STF_ADB_TUNNEL_GATEWAY_TOKEN
         sensitive: true

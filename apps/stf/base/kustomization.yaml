@@ -22,8 +22,7 @@ configMapGenerator:
   files:
   - conductor.sh
   options:
-    # adb.yaml mounts it by name
-    disableNameSuffixHash: true
+    # The name hash rolls the adb pod when conductor.sh changes.
     annotations:
       # conductor.sh uses ${...}; Flux's postBuild must leave it alone
       kustomize.toolkit.fluxcd.io/substitute: disabled

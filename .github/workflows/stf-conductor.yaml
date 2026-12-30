@@ -1,0 +1,25 @@
+name: stf-conductor
+
+# Runs apps/stf's adb conductor against stub adb/wget (scripts/test-stf-conductor.sh),
+# under dash: the shell of the devicefarmer/adb image it ships in.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "apps/stf/base/conductor.sh"
+      - "scripts/test-stf-conductor.sh"
+      - ".github/workflows/stf-conductor.yaml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: STF conductor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run the conductor tests
+        env:
+          SH: dash
+        run: bash scripts/test-stf-conductor.sh

@@ -28,7 +28,7 @@ spec:
           env:
             # MAX matches the provider's capacity (overlay) and the setting's options.
             - { name: MAX_EMULATORS, value: "6" }
-            - { name: DEFAULT_EMULATORS, value: "3" }
+            - { name: DEFAULT_EMULATORS, value: "1" }
           ports:
             - name: adb
               containerPort: 5037
