@@ -10,31 +10,25 @@ resources:
 - externalsecret-ca.yaml
 
 configMapGenerator:
-# Gatus application configuration (mounted at /config/config.yaml via the
-# chart's externalConfigMap hook).
+# Gatus application configuration, mounted at /config/config.yaml.
 #
 # substitute: disabled is REQUIRED — the config's ${GATUS_SSO_*} /
 # ${GATUS_OIDC_*} / ${GATUS_SELF_URL} placeholders are expanded by Gatus at
 # runtime from pod env; Flux substitution would blank them (they are not in
 # the substitute map, and the OIDC credentials only exist at runtime anyway).
-#
-# disableNameSuffixHash is REQUIRED — the HelmRelease references this ConfigMap
-# by name through chart values (externalConfigMap), which kustomize
-# name-reference rewriting does not reach.
-#
-# The name MUST be exactly "gatus" (the chart's release fullname): the chart
-# hardcodes `envFrom: configMapRef: <fullname>` even when externalConfigMap is
-# set, so one ConfigMap serves both the /config volume and envFrom. (Its
-# config.yaml key becomes a harmless extra env var.)
-- name: gatus
+- name: gatus-config
   options:
-    disableNameSuffixHash: true
     annotations:
       kustomize.toolkit.fluxcd.io/substitute: disabled
   files:
   - config.yaml=config.yaml
 
+images:
+- name: twinproduction/gatus
+  newTag: v5.38.0
+
 patches:
-- path: ./patch-helmrelease.yaml
+- path: deployment-ca-patch.yaml
+- path: patch-storage-class.yaml
   target:
-    kind: HelmRelease
+    kind: PersistentVolumeClaim

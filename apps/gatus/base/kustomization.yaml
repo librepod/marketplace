@@ -9,7 +9,13 @@ labels:
   pairs:
     app.kubernetes.io/name: gatus
 
+configMapGenerator:
+- name: gatus
+  envs:
+  - gatus.env
+
 resources:
 - namespace.yaml
-- helmrepository.yaml
-- helmrelease.yaml
+- pvc.yaml
+- service.yaml
+- deployment.yaml

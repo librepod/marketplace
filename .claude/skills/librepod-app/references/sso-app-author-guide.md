@@ -260,7 +260,7 @@ root CA (and, for some apps, the intermediate) into an `emptyDir`, which the
 main container mounts over `/etc/ssl/certs/ca-certificates.crt`. How you express
 that depends on the workload:
 
-**Raw `Deployment`** (headscale, vaultwarden, seafile, litellm) — a strategic-
+**Raw `Deployment`** (headscale, vaultwarden, seafile, litellm, gatus) — a strategic-
 merge patch in the overlay, `overlays/librepod/deployment-ca-patch.yaml`:
 
 ```yaml
@@ -322,7 +322,6 @@ the values block from the closest existing app:
 | immich | bjw-s common v5 (`controllers.main`, `persistence.advancedMounts`) | `apps/immich/overlays/librepod/patch-helmrelease.yaml` |
 | open-webui | open-webui chart (`volumes`, `volumeMounts.initContainer`/`.container`, `extraInitContainers`) | `apps/open-webui/overlays/librepod/helmrelease.yaml` |
 | oauth2-proxy | oauth2-proxy chart (`extraVolumes`, `extraVolumeMounts`, `extraInitContainers`) | `apps/oauth2-proxy/overlays/librepod/helmrelease.yaml` |
-| gatus | gatus chart (`extraInitContainers`, `extraVolumeMounts[].existingSecret`) | `apps/gatus/overlays/librepod/patch-helmrelease.yaml` |
 
 The init-container *script* and the two volume names (`root-ca-cert`,
 `merged-ca-bundle`) are identical across all of them — only the surrounding

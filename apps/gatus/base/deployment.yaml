@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gatus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate        # single writer on the sqlite db, on a ReadWriteOnce PVC
+  template:
+    spec:
+      # Gatus makes no Kubernetes API calls.
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: gatus
+          image: twinproduction/gatus
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: gatus
+            # OIDC client credentials, written at runtime by casdoor-sso-controller.
+            - secretRef:
+                name: gatus-sso
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            # User-owned endpoints (see docs/user-endpoints.md): gatus deep-merges
+            # every *.yaml under /config, subdirectories included.
+            - name: user-config
+              mountPath: /config/user
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        # The hashed name of the gatus-config ConfigMap generated in the overlay,
+        # so a platform config edit rolls the pod.
+        - name: config
+          configMap:
+            name: gatus-config
+        # Created manually by the user in their user-apps repo; optional so a
+        # fresh install runs before the user adds anything.
+        - name: user-config
+          configMap:
+            name: gatus-user-config
+            optional: true
+        - name: data
+          persistentVolumeClaim:
+            claimName: gatus-data

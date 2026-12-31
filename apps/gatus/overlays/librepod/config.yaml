@@ -4,8 +4,8 @@
 # the whole config file) — NOT by Flux; this ConfigMap is annotated
 # `kustomize.toolkit.fluxcd.io/substitute: disabled` (see kustomization.yaml).
 # The env vars come from two places:
-#   - HelmRelease values `env:` → issuer/redirect/self URLs (the ${BASE_DOMAIN}
-#     placeholders there ARE Flux-substituted, inside the HelmRelease manifest)
+#   - base/gatus.env → issuer/redirect/self URLs (the ${BASE_DOMAIN}
+#     placeholders there ARE Flux-substituted, inside the generated ConfigMap)
 #   - Secret gatus-sso → OIDC client credentials, written at runtime by the
 #     casdoor-sso-controller from the SSOClient CR in this overlay
 
