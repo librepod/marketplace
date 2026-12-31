@@ -1,6 +1,6 @@
-# Runs in the emulator container, right before start-emulator.sh (emulator.yaml):
-# on every start, which an init container is not. The image's start-emulator.sh
-# reuses any AVD that avdmanager lists, even a broken one, so this script:
+# Runs in the emulator container right before start-emulator.sh (emulator.yaml),
+# so on every start. The image's start-emulator.sh reuses any AVD that avdmanager
+# lists, even a broken one, so this script:
 #  - removes an AVD whose system image is not in this image (a tag or digest
 #    bump moved to another API level or ABI) or that was never fully created
 #    (pod killed during avdmanager create), so start-emulator.sh makes a new one;
