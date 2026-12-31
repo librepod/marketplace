@@ -28,10 +28,15 @@ spec:
         # The gateway's tunnels never reach that server (they end at the provider's
         # Remote ADB ports), so its warning against --allow-remote, written for
         # `stf local`, does not apply here.
+        # --no-cleanup: an emulator is a persistent device, not one to reset
+        # between users. The default cleanup uninstalls every package that
+        # appeared since STF's worker last started on the device, however it was
+        # installed (adb, Maestro), and finishes an interrupted session after a
+        # crash: that is an app "lost" after every emulator restart.
         - name: emulator
           capacity: 6          # = MAX_EMULATORS in base/adb.yaml and the setting's options
           externalAdb: { host: adb, port: 5037 }
-          extraArgs: [--allow-remote]
+          extraArgs: [--allow-remote, --no-cleanup]
     # Lets Maestro, Android Studio or adb on a user's machine reach the emulator
     # with the stc CLI through the HTTPS origin; /adb-tunnel/ is routed by the
     # chart's proxy. The token (generated setting) also lights STF's ADB badge.

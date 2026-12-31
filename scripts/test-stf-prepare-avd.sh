@@ -2,8 +2,12 @@
 # Tests apps/stf/base/prepare-avd.sh on a fixture AVD home: it keeps a device
 # whose system image exists (dropping only its locks), and removes one whose
 # system image is gone, whose config.ini is missing, or that is only an orphan
-# android.ini, so start-emulator.sh recreates it.
-# Usage: bash scripts/test-stf-prepare-avd.sh   (SH=dash runs it under the image's shell)
+# android.ini, so start-emulator.sh recreates it, and that the emulator container
+# runs it itself: a lock left by a crash has to go before every start, and an
+# init container runs once per pod, not before each container restart.
+# Usage: nix-shell shell.nix --run 'bash scripts/test-stf-prepare-avd.sh'
+#        (SH=dash runs prepare-avd.sh under the image's shell; kustomize and
+#        yq v4, for the rendered-manifest check, come from the nix shell)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,5 +53,28 @@ run
 # A first start (empty volume) is a no-op.
 rm -rf "$ANDROID_AVD_HOME"; mkdir -p "$ANDROID_AVD_HOME"
 run || fail "empty AVD home failed"
+
+# The emulator container runs it first. Prints "<init containers>\t<command>".
+pod=$(kustomize build apps/stf/base |
+  yq 'select(.kind == "StatefulSet" and .metadata.name == "emulator") |
+      .spec.template.spec | [(.initContainers // [] | length), (.containers[0].command // [] | join(" "))] | @tsv' |
+  grep -vE '^(---)?$')
+[ "$(cut -f1 <<<"$pod")" = 0 ] || fail "prepare-avd is an init container: it would not run before a restarted emulator"
+case "$(cut -f2 <<<"$pod")" in
+  *prepare-avd.sh*start-emulator.sh*) ;;
+  *) fail "the emulator container does not run prepare-avd.sh before start-emulator.sh" ;;
+esac
+
+# STF must not reset an emulator between uses: its cleanup uninstalls every
+# package that appeared since its worker last started on that device, including
+# one installed by adb, and finishes an interrupted session after a crash.
+args=$(kustomize build apps/stf/overlays/librepod |
+  yq 'select(.kind == "HelmRelease" and .metadata.name == "stf") |
+      .spec.values.android.providers[0].extraArgs // [] | join(" ")' |
+  grep -vE '^(---)?$')
+case " $args " in
+  *" --no-cleanup "*) ;;
+  *) fail "the emulator provider cleans up: add --no-cleanup to its extraArgs (overlays/librepod/patch-helmrelease.yaml)" ;;
+esac
 
 echo "PASS: prepare-avd"
