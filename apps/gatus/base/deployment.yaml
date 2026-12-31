@@ -28,6 +28,11 @@ spec:
             - configMapRef:
                 name: gatus
             # OIDC client credentials, written at runtime by casdoor-sso-controller.
+            # Non-optional on purpose: until the Secret exists the kubelet holds the
+            # container in CreateContainerConfigError and starts it the moment the
+            # controller writes the Secret. Gatus refuses to start with empty
+            # credentials, so `optional: true` would only turn that wait into a
+            # CrashLoopBackOff.
             - secretRef:
                 name: gatus-sso
           readinessProbe:
