@@ -29,23 +29,17 @@ spec:
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
-      initContainers:
-        # Same image as the emulator, so it checks the AVD against the system
-        # image that will actually boot it (prepare-avd.sh).
-        - name: prepare-avd
-          image: halimqarroum/docker-android
-          imagePullPolicy: IfNotPresent
-          command: ["sh", "/scripts/prepare-avd.sh"]
-          volumeMounts:
-            - { name: scripts, mountPath: /scripts, readOnly: true }
-            - { name: avd, mountPath: /data }
       containers:
         - name: emulator
           image: halimqarroum/docker-android
           imagePullPolicy: IfNotPresent
+          # In the container, not an init container: that runs once per pod, and
+          # this has to run before every start (prepare-avd.sh).
+          command: ["sh", "-c", "sh /scripts/prepare-avd.sh && exec /opt/start-emulator.sh"]
           env:
             # The image defaults to 8 GiB / 4 cores.
-            - { name: MEMORY, value: "3072" }
+            # 2048 MB is the RAM of the device the UI tests are written on.
+            - { name: MEMORY, value: "2048" }
             - { name: CORES, value: "2" }
           ports:
             - name: adb
@@ -63,12 +57,15 @@ spec:
             failureThreshold: 6
           securityContext:
             privileged: true
+          # 2 GiB guest + qemu's heap is about 3.4 GiB at rest, hence the request.
+          # A 3 GiB guest in a 5Gi limit was OOM-killed two minutes into a UI load.
           resources:
             requests: { cpu: "2", memory: 4Gi }
-            limits: { memory: 5Gi }
+            limits: { memory: 6Gi }
           volumeMounts:
             - name: kvm
               mountPath: /dev/kvm
+            - { name: scripts, mountPath: /scripts, readOnly: true }
             - name: avd
               mountPath: /data   # ANDROID_AVD_HOME: the image reuses an AVD it finds here
       volumes:

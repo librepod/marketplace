@@ -1,11 +1,12 @@
-# Runs before each emulator start, on the pod's persistent AVD home. The
-# image's start-emulator.sh reuses any AVD that avdmanager lists, even a broken
-# one, so this script:
+# Runs in the emulator container right before start-emulator.sh (emulator.yaml),
+# so on every start. The image's start-emulator.sh reuses any AVD that avdmanager
+# lists, even a broken one, so this script:
 #  - removes an AVD whose system image is not in this image (a tag or digest
 #    bump moved to another API level or ABI) or that was never fully created
 #    (pod killed during avdmanager create), so start-emulator.sh makes a new one;
-#  - removes the locks a pod killed mid-run leaves behind, which make the next
-#    start refuse the "running" device.
+#  - removes the locks an emulator killed mid-run leaves behind. One of them
+#    holds its PID, and the next start refuses the "running" device whenever that
+#    PID is live again in the restarted container.
 # The ConfigMap is substitute: disabled, so ${...} is safe from Flux.
 # Test: bash scripts/test-stf-prepare-avd.sh
 set -eu

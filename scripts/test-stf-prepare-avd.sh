@@ -2,7 +2,8 @@
 # Tests apps/stf/base/prepare-avd.sh on a fixture AVD home: it keeps a device
 # whose system image exists (dropping only its locks), and removes one whose
 # system image is gone, whose config.ini is missing, or that is only an orphan
-# android.ini, so start-emulator.sh recreates it.
+# android.ini, so start-emulator.sh recreates it; and that the emulator container
+# runs it itself and STF does not reset an emulator between uses.
 # Usage: bash scripts/test-stf-prepare-avd.sh   (SH=dash runs it under the image's shell)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -50,4 +51,10 @@ run
 rm -rf "$ANDROID_AVD_HOME"; mkdir -p "$ANDROID_AVD_HOME"
 run || fail "empty AVD home failed"
 
-echo "PASS: prepare-avd"
+# The emulator container runs it first, so on every start and not once per pod.
+E=apps/stf/base/emulator.yaml P=apps/stf/overlays/librepod/patch-helmrelease.yaml
+! grep -q initContainers "$E" || fail "prepare-avd is an init container: it would not run before a restarted emulator"
+grep -q 'command:.*prepare-avd.sh && exec /opt/start-emulator.sh' "$E" || fail "the emulator container does not run prepare-avd.sh before start-emulator.sh"
+grep -q 'extraArgs:.*--no-cleanup' "$P" || fail "the emulator provider cleans up: add --no-cleanup to its extraArgs ($P)"
+
+echo "PASS: stf emulator"
