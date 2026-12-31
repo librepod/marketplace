@@ -7,7 +7,7 @@ spec:
   releaseName: open-webui
   targetNamespace: open-webui
   # Self-heal a slow first install (RetryOnFailure retries a failed install
-  # as an upgrade — never terminal; repo convention, see casdoor/gatus).
+  # as an upgrade — never terminal; repo convention, see casdoor).
   install:
     strategy:
       name: RetryOnFailure

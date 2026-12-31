@@ -9,11 +9,8 @@ spec:
   category: "Monitoring"
   website: "https://github.com/TwiN/gatus"
 
-  # App version baked into the pinned chart (its appVersion / default image
-  # tag), NOT the Helm chart version. Moves only with the chart pin in
-  # overlays/librepod/patch-helmrelease.yaml — no renovate annotation, so it
-  # can't drift past what the chart actually deploys.
-  version: "v5.34.0"
+  # renovate: datasource=docker depName=twinproduction/gatus
+  version: "v5.38.0"
 
   source:
     type: oci-kustomize
@@ -56,7 +53,7 @@ spec:
       spec:
         dependsOn:
           - name: traefik              # IngressRoute
-          - name: storage              # nfs-client PVC (chart-managed)
+          - name: storage              # nfs-client PVC
           - name: casdoor-sso-controller   # SSOClient CRD + controller (not bare casdoor-sso)
         force: true                    # Force instructs the controller to recreate resources when patching fails due to an immutable field change.
         interval: 1h

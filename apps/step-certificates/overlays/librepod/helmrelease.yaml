@@ -11,7 +11,7 @@ spec:
   # (e.g. helm --wait timing out on slow image pulls) lands in terminal
   # Stalled/RetriesExceeded and wedges every downstream kustomization until
   # the spec is hand-patched. RetryOnFailure retries the failed install as an
-  # upgrade — never terminal (repo convention; see casdoor/gatus).
+  # upgrade — never terminal (repo convention; see casdoor).
   install:
     strategy:
       name: RetryOnFailure
