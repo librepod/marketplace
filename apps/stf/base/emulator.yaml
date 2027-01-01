@@ -41,6 +41,12 @@ spec:
             # 2048 MB is the RAM of the device the UI tests are written on.
             - { name: MEMORY, value: "2048" }
             - { name: CORES, value: "2" }
+            # The image's accelerated switch: an Xvfb display and -gpu host. Android
+            # then draws through Mesa's llvmpipe, and SwiftShader, the default, is not
+            # loaded: it crashed the emulator under a heavy UI (SIGSEGV in its render
+            # thread, inside generated code). With a GPU on the node Vulkan uses it;
+            # without one it falls back to lavapipe, so this needs no GPU.
+            - { name: GPU_ACCELERATED, value: "true" }
           ports:
             - name: adb
               containerPort: 5555   # the emulator's ADB transport, forwarded onto the pod IP
