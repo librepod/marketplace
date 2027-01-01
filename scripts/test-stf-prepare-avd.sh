@@ -3,7 +3,8 @@
 # whose system image exists (dropping only its locks), and removes one whose
 # system image is gone, whose config.ini is missing, or that is only an orphan
 # android.ini, so start-emulator.sh recreates it; and that the emulator container
-# runs it itself and STF does not reset an emulator between uses.
+# runs it itself, that STF does not reset an emulator between uses, and that the
+# emulator does not render with SwiftShader.
 # Usage: bash scripts/test-stf-prepare-avd.sh   (SH=dash runs it under the image's shell)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -56,5 +57,8 @@ E=apps/stf/base/emulator.yaml P=apps/stf/overlays/librepod/patch-helmrelease.yam
 ! grep -q initContainers "$E" || fail "prepare-avd is an init container: it would not run before a restarted emulator"
 grep -q 'command:.*prepare-avd.sh && exec /opt/start-emulator.sh' "$E" || fail "the emulator container does not run prepare-avd.sh before start-emulator.sh"
 grep -q 'extraArgs:.*--no-cleanup' "$P" || fail "the emulator provider cleans up: add --no-cleanup to its extraArgs ($P)"
+
+# The emulator does not render with SwiftShader, which crashed it under a heavy UI.
+grep -q 'name: GPU_ACCELERATED, value: "true"' "$E" || fail "the emulator renders with SwiftShader: set GPU_ACCELERATED=true ($E)"
 
 echo "PASS: stf emulator"
