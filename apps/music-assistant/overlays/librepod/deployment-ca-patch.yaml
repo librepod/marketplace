@@ -1,6 +1,6 @@
 # Trust the cluster's private CA (skill guide "Trust the private CA"). The
 # "Home Assistant" plugin reaches Home Assistant server-to-server at
-# https://homeassistant.<base domain> — the OAuth code exchange and the
+# https://home-assistant.<base domain> — the OAuth code exchange and the
 # websocket — and verifies TLS by default. That certificate is issued by the
 # cluster's own CA, which the image does not carry: without this bundle the
 # connection fails with CERTIFICATE_VERIFY_FAILED.

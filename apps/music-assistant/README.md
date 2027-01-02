@@ -44,7 +44,7 @@ setup after installing.
 1. Finish the Home Assistant app's onboarding first.
 2. Create the Music Assistant admin account (see First run).
 3. In Music Assistant: Settings → System → Home Assistant → Connect. Enter
-   `https://homeassistant.<base domain>` and authorize in Home Assistant. Home
+   `https://home-assistant.<base domain>` and authorize in Home Assistant. Home
    Assistant's text-to-speech entities are now speech engines in Music
    Assistant, its AI task entities are AI engines.
 4. In Home Assistant: Settings → Devices & services → the discovered Music
