@@ -1,7 +1,7 @@
 apiVersion: marketplace/v1
 kind: AppDefinition
 metadata:
-  name: homeassistant
+  name: home-assistant
 spec:
   displayName: "Home Assistant"
   description: "Open-source home automation hub with its own local accounts and onboarding. Container install: no add-ons; USB and Bluetooth radios are not supported yet"
@@ -15,7 +15,7 @@ spec:
 
   source:
     type: oci-kustomize
-    url: "oci://ghcr.io/librepod/marketplace/apps/homeassistant"
+    url: "oci://ghcr.io/librepod/marketplace/apps/home-assistant"
     path: ./overlays/librepod
 
   # No install questions: account, name, location and time zone are set in
@@ -36,25 +36,25 @@ spec:
       apiVersion: source.toolkit.fluxcd.io/v1
       kind: OCIRepository
       metadata:
-        name: marketplace-homeassistant
+        name: marketplace-home-assistant
         namespace: flux-system
         labels:
           marketplace.io/managed: "true"
-          marketplace.io/app: "homeassistant"
+          marketplace.io/app: "home-assistant"
       spec:
         interval: 10m
-        url: oci://ghcr.io/librepod/marketplace/apps/homeassistant
+        url: oci://ghcr.io/librepod/marketplace/apps/home-assistant
         ref:
           tag: "__VERSION__"
     release: |
       apiVersion: kustomize.toolkit.fluxcd.io/v1
       kind: Kustomization
       metadata:
-        name: marketplace-homeassistant
+        name: marketplace-home-assistant
         namespace: flux-system
         labels:
           marketplace.io/managed: "true"
-          marketplace.io/app: "homeassistant"
+          marketplace.io/app: "home-assistant"
       spec:
         dependsOn:
           - name: traefik
@@ -65,7 +65,7 @@ spec:
         timeout: 5m
         sourceRef:
           kind: OCIRepository
-          name: marketplace-homeassistant
+          name: marketplace-home-assistant
         path: ./overlays/librepod
         prune: true
         wait: true

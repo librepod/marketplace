@@ -74,7 +74,7 @@ def seed(config_dir: str, external_url: str) -> None:
 
 if "--selftest" in sys.argv:
     with tempfile.TemporaryDirectory() as tmp:
-        seed(tmp, "https://homeassistant.example.com")
+        seed(tmp, "https://home-assistant.example.com")
         for name in (
             "configuration.yaml",
             "automations.yaml",

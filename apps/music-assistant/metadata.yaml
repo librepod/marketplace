@@ -32,9 +32,9 @@ spec:
         description: "Traefik (provided by traefik app)"
       - kind: StorageClass
         description: "nfs-client (provided by nfs-provisioner app)"
-      # Soft dependency on the homeassistant app, deliberately NOT a dependsOn
+      # Soft dependency on the home-assistant app, deliberately NOT a dependsOn
       # gate: the marketplace has no app→app dependency mechanism, and
-      # hard-gating on marketplace-homeassistant would wedge this Kustomization
+      # hard-gating on marketplace-home-assistant would wedge this Kustomization
       # in "installing" forever on a cluster without it. Music Assistant is
       # fully usable on its own; the pairing (README) is done in both UIs.
 
